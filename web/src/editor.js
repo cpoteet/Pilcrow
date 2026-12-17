@@ -14,6 +14,7 @@ import { createHighlightPlugin } from "prosemirror-highlight";
 import { createParser } from "prosemirror-highlight/lowlight";
 import { createLowlight, common } from "lowlight";
 import { schema, nodes, marks } from "./schema.js";
+import { SourceStep, keepText } from "./source-step.js";
 import { parseMarkdown, parsePasted, sliceToMarkdown, looksLikeMarkdown } from "./markdown.js";
 import { refuseInCode } from "./typing.js";
 import {
@@ -425,8 +426,9 @@ export function createEditor(mount, { onChange, onSelect, resolveImage, style, s
     view,
     // For what draws the whole page again.
     redrawing: (change) => (isLong(view.state.doc) ? withoutCursor(change) : change()),
-    // A fresh document with its own undo history.
-    load: (doc) => {
+    // A fresh document with its own undo history. text: what it was parsed from.
+    load: (doc, text) => {
+      keepText(doc, text);
       draw(makeState(doc));
       onSelect(true);
     },
@@ -440,11 +442,15 @@ export function createEditor(mount, { onChange, onSelect, resolveImage, style, s
       if (hasImage) view.setProps({ nodeViews: nodeViews() });
       onSelect(true);
     },
-    // New content from the Markdown side, undoable on the canvas.
-    replace: (doc) => {
-      const tr = view.state.tr.replaceWith(0, view.state.doc.content.size, doc.content).setMeta("fromSource", true);
+    // New content from the Markdown side, undoable on the canvas. text: what it
+    // was parsed from, as a string or CodeMirror's Text.
+    replace: (doc, text) => {
+      keepText(doc, text);
+      const step = SourceStep.between(view.state.doc, doc);
+      const tr = view.state.tr.step(step).setMeta("fromSource", true);
       if (isLong(doc)) withoutCursor(() => view.dispatch(tr));
       else view.dispatch(tr);
+      step.settle();
     },
     redraw: () => view.setProps({ nodeViews: nodeViews() }),
     run: (command) => {

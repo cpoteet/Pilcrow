@@ -24,6 +24,7 @@ README.md is the user guide. Everything about the code is here.
 - `web/src/` is the editor page:
   - `mdast.js` parses Markdown, and `background.js` does so in a worker,
     `parser.js`, for long documents.
+  - `source-step.js`: edits from the Markdown view, in the canvas's undo history.
   - `markdown.js` reads and writes Markdown, keeping the source of every block
     that hasn't been edited.
   - `schema.js`, `editor.js`, `commands.js`: the canvas (ProseMirror).
@@ -111,6 +112,12 @@ notarization, stapling, and a Gatekeeper check of the unpacked zip.
   whole canvas in `canvas.redrawing`, which takes the cursor away meanwhile.
 - Parsing in the worker is only for opening a file and for pauses in typing.
   `flushEdits` parses on the spot, since saving and quitting can't wait.
+- Parsing leaves garbage many times the size of the text, and WebKit is slow to
+  collect it in the page. The worker stops after a few idle seconds, and takes
+  its garbage along.
+- Every pause in typing in the Markdown view replaces the whole canvas document.
+  The undo history keeps the text of each version (`SourceStep`) and parses it
+  again when undone. Keeping the documents took a megabyte a pause for 50 KB.
 - Smart quotes, dashes, text replacement and correction are WebKit's, for prose
   on the canvas only. `typing.js` refuses them in code, and everywhere in the
   Markdown view, where they broke tables and front matter. `spellcheck="false"`

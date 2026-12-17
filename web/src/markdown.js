@@ -19,17 +19,17 @@ const origin = new WeakMap();
 
 // Where a parsed line of text came from: { from, to } in the source, and its
 // spans, each { from, to, size, value }: a piece of source, its size in the
-// document, and its text when it is nothing but text.
+// document, and its text when it is nothing but text. Only kept when asked for.
 const layouts = new WeakMap();
 export const sourceLayout = (node) => layouts.get(node);
 
 const refKey = (node) => JSON.stringify([node.identifier, node.label, node.referenceType]);
 
 // Parse Markdown into a document. `gen` remembers the source between blocks
-// (leads), the block types, link definitions, where headings and blocks start,
-// the trailing text and the file's Markdown style, so serializeDoc can write it
-// back unchanged.
-export function parseMarkdown(source, tree = null) {
+// (leads), the block types, link definitions, the trailing text and the file's
+// Markdown style, so serializeDoc can write it back unchanged. `starts` is where
+// headings and blocks start. withLayout: also keep what sourceLayout gives.
+export function parseMarkdown(source, tree = null, withLayout = false) {
   tree ||= parseMdast(source);
   const definitions = Object.create(null);
   const collect = (node) => {
@@ -39,7 +39,7 @@ export function parseMarkdown(source, tree = null) {
   };
   collect(tree);
 
-  const gen = { leads: [], types: [], own: [], defs: [], starts: findStarts(tree), n: 0, style: detectStyle(tree, source) };
+  const gen = { leads: [], types: [], own: [], defs: [], n: 0, style: detectStyle(tree, source) };
 
   let spans = [];
   const inline = (children, markSet) =>
@@ -47,7 +47,7 @@ export function parseMarkdown(source, tree = null) {
       const inner = spans.length;
       const made = inlineNode(node, markSet);
       // Only the innermost pieces count.
-      if (spans.length === inner && node.position) {
+      if (withLayout && spans.length === inner && node.position) {
         const from = node.position.start.offset;
         const to = node.position.end.offset;
         const size = made.reduce((sum, n) => sum + n.nodeSize, 0);
@@ -110,7 +110,7 @@ export function parseMarkdown(source, tree = null) {
   const textblock = (type, attrs, node) => {
     spans = [];
     const made = type.create(attrs, node ? inline(node.children, []) : null);
-    if (node?.position) layouts.set(made, { from: node.position.start.offset, to: node.position.end.offset, spans });
+    if (withLayout && node?.position) layouts.set(made, { from: node.position.start.offset, to: node.position.end.offset, spans });
     return made;
   };
   const blocks = (children) => {
@@ -195,7 +195,7 @@ export function parseMarkdown(source, tree = null) {
   }
   gen.tail = source.slice(end);
   if (!top.length || (top.length === 1 && top[0].type === nodes.frontmatter)) top.push(nodes.paragraph.create());
-  return { doc: nodes.doc.create(null, top), gen };
+  return { doc: nodes.doc.create(null, top), gen, starts: findStarts(tree) };
 }
 
 // Where headings start in the text, for the outline, and blocks, for scrolling

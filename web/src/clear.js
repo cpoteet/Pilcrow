@@ -38,7 +38,7 @@ export function letters(source, text) {
 // would make of the same selection. Without a selection only the kind of block
 // changes. Code, raw HTML and front matter stay as they are.
 export function clearMarkdown(text, from, to) {
-  const { doc, gen } = parseMarkdown(text);
+  const { doc, gen } = parseMarkdown(text, null, true);
   const tr = new Transform(doc);
   doc.descendants((node, pos) => {
     const layout = sourceLayout(node);

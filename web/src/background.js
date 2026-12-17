@@ -1,14 +1,20 @@
 // Parses long documents in a worker, so that the window keeps responding.
-const LONG = 300_000;
+const LONG = 100_000;
+const IDLE = 5000; // milliseconds until the worker stops, and its garbage goes with it
 export const isLong = (text) => text.length > LONG;
 
 let worker = null;
 let current = null;
+let stopTimer = 0;
 const queue = [];
 
 function next() {
+  clearTimeout(stopTimer);
   current = queue.shift() || null;
-  if (!current) return;
+  if (!current) {
+    if (worker) stopTimer = setTimeout(stop, IDLE);
+    return;
+  }
   worker ||= start();
   worker.postMessage(current.text);
 }
@@ -22,11 +28,15 @@ function start() {
   const made = new Worker("parser.js");
   made.onmessage = ({ data }) => finish(data);
   made.onerror = () => {
-    made.terminate();
-    worker = null;
+    stop();
     finish(null);
   };
   return made;
+}
+
+function stop() {
+  worker?.terminate();
+  worker = null;
 }
 
 // A tree for parseMarkdown, or null to let it parse the text itself. Of the

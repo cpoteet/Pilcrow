@@ -194,9 +194,9 @@ function sourceToCanvas(tree) {
   sourceTimer = 0;
   try {
     const parsed = parseMarkdown(cur.text, tree);
-    starts = { tab: cur, text: cur.text, ...parsed.gen.starts };
-    if (cur.broken) canvas.load(parsed.doc);
-    else canvas.replace(parsed.doc);
+    starts = { tab: cur, text: cur.text, ...parsed.starts };
+    if (cur.broken) canvas.load(parsed.doc, cur.text);
+    else canvas.replace(parsed.doc, source.state.doc);
     cur.gen = parsed.gen;
     cur.broken = false;
     followCursor();
@@ -230,8 +230,8 @@ function loadCanvas(text, tree) {
   try {
     const parsed = parseMarkdown(text, tree);
     cur.gen = parsed.gen;
-    starts = { tab: cur, text: cur.text, ...parsed.gen.starts };
-    canvas.load(parsed.doc);
+    starts = { tab: cur, text: cur.text, ...parsed.starts };
+    canvas.load(parsed.doc, text);
   } catch (e) {
     showBroken(e);
   }
@@ -317,6 +317,7 @@ function resetTab(text, { tree, ...props } = {}) {
     props,
   );
   imageCache.clear();
+  forgetPlaces();
   loadCanvas(text, tree);
   source.setState(sourceState(text));
   $("#desk").scrollTo(0, 0);
@@ -360,6 +361,7 @@ function switchTab(tab, skipStash) {
   closeMenu();
   if (!skipStash) stashTab();
   cur = tab;
+  forgetPlaces();
   if (tab.pm && !tab.broken) {
     canvas.show(tab.pm);
     source.setState(tab.cms);
@@ -666,11 +668,11 @@ async function retry(fn, onSlow, delays = [150, 300, 600, 1000, 1500, 2000]) {
 
 const isBinary = (text) => text.includes("\0");
 
-// tree: see parseInBackground. onLong is called when that will take a while.
+// tree: see parseInBackground. onLong is called when that takes long enough to notice.
 async function readFile(path, onSlow, onLong) {
   const file = await readText(path, onSlow);
   if (!isLong(file.text) || isBinary(file.text)) return file;
-  onLong?.();
+  if (file.text.length > 300_000) onLong?.();
   return { ...file, tree: await parseInBackground(file.text) };
 }
 
@@ -1714,6 +1716,7 @@ function paintBubble() {
 
 let headings = [];
 let paintedOutline = "";
+let outlineTab = "";
 
 function paintOutline() {
   headings = [];
@@ -1726,14 +1729,25 @@ function paintOutline() {
     paintedOutline = key;
     const top = Math.min(...headings.map((x) => x.level));
     $("#noheads").hidden = headings.length > 0;
-    $("#heads").replaceChildren(
-      ...headings.map((x, i) => {
-        const b = h("button", { type: "button", textContent: x.text, className: x.level === top ? "top" : "" });
-        b.style.setProperty("--d", x.level - top);
-        b.onclick = () => jumpToHeading(i);
-        return b;
-      }),
-    );
+    // Only what differs: this runs for every key typed in a heading.
+    const list = $("#heads");
+    // Another document starts afresh, so its current heading is brought into view.
+    if (outlineTab !== cur.id) list.replaceChildren();
+    outlineTab = cur.id;
+    while (list.children.length > headings.length) list.lastChild.remove();
+    let button = list.firstChild;
+    headings.forEach((x, i) => {
+      if (!button) {
+        button = h("button", { type: "button", onclick: () => jumpToHeading(i) });
+        list.append(button);
+      }
+      const depth = String(x.level - top);
+      const name = x.level === top ? "top" : "";
+      if (button.textContent !== x.text) button.textContent = x.text;
+      if (button.className !== name) button.className = name;
+      if (button.style.getPropertyValue("--d") !== depth) button.style.setProperty("--d", depth);
+      button = button.nextSibling;
+    });
   }
   markOutline();
 }
@@ -1905,6 +1919,12 @@ function showCounts() {
 const scrollers = { canvas: () => $("#desk"), source: () => source.scrollDOM };
 let scrollLead = "canvas";
 let anchorCache = { list: [] };
+// Otherwise these would keep a closed tab around.
+const forgetPlaces = () => {
+  anchorCache = { list: [] };
+  starts = { tab: null, text: "", headings: [], blocks: [] };
+  startsWanted = null;
+};
 
 // Where headings and blocks start in the Markdown: see findStarts.
 let starts = { tab: null, text: "", headings: [], blocks: [] };
@@ -1922,7 +1942,9 @@ function startsNow(wait = false) {
     parseInBackground(text, "starts").then((tree) => {
       if (startsWanted !== text) return;
       startsWanted = null;
-      if (tree) starts = { tab, text, ...findStarts(tree) };
+      if (!tree) return;
+      starts = { tab, text, ...findStarts(tree) };
+      followOutline();
     });
   }
   return starts.tab === tab && starts.text === text;
