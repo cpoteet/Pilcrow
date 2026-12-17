@@ -324,7 +324,7 @@ function openInTab(text, props) {
   commitTitle();
   // Before the tab is put away, so it doesn't keep the popover's mark.
   closeMenu();
-  if (isDisposable(cur) && !(cur === firstTour && cur.sample)) return resetTab(text, props);
+  if (isDisposable(cur) && !(cur === firstTour && cur.sample && props?.path)) return resetTab(text, props);
   stashTab();
   const tab = makeTab();
   tabs.splice(tabs.indexOf(cur) + 1, 0, tab);
@@ -1051,6 +1051,7 @@ async function makeDefault() {
     await call("makeDefault");
     toast("Markdown files now open in Pilcrow.");
     $("#offer").hidden = true;
+    storage.set("offeredDefault", true);
     return true;
   } catch (e) {
     toast(`macOS didn\u2019t change it: ${errText(e)}`);
