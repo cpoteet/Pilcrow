@@ -50,6 +50,7 @@ import {
 } from "./commands.js";
 import { textChange, clearSource, wrapSelection, setLinePrefix, insertBlockText, markdownTable, insertFootnoteText } from "./source-commands.js";
 import { sourceTyping } from "./typing.js";
+import { countWords, countAll } from "./counts.js";
 import { createZoom, clampZoom } from "./zoom.js";
 import { icons } from "./icons.js";
 import { $, h } from "./dom.js";
@@ -265,7 +266,7 @@ const saveTabList = () => storage.set("tabs", { ids: tabs.map((t) => t.id), acti
 
 function afterTextChange() {
   paintState();
-  countWords();
+  paintWords();
   if (!backupTimer) backupTimer = setTimeout(backup, 400);
 }
 
@@ -320,7 +321,7 @@ function resetTab(text, { tree, ...props } = {}) {
   source.setState(sourceState(text));
   $("#desk").scrollTo(0, 0);
   paintState();
-  countWords();
+  paintWords();
   refreshFind();
   backup();
   saveTabList();
@@ -382,7 +383,7 @@ function switchTab(tab, skipStash) {
     }
   });
   paintState();
-  countWords();
+  paintWords();
   paintToolbar();
   saveTabList();
   refreshFind();
@@ -1310,12 +1311,14 @@ const attachSideTip = (row, text) =>
   attachTextTip(row, text, (r, tip) => [$("#side").getBoundingClientRect().right + 6, (r.top + r.bottom - tip.offsetHeight) / 2], 600);
 
 let openMenu = null;
+let menuButton = null;
 
 function closeMenu() {
   slash?.close();
   if (openMenu) {
     openMenu.remove();
     openMenu = null;
+    if (menuButton?.ariaExpanded) menuButton.ariaExpanded = "false";
     canvas.hold(null);
   }
 }
@@ -1325,6 +1328,7 @@ function showMenu(anchor, ...children) {
   closeMenu();
   hideTip();
   openMenu = h("div", { className: "menu" }, ...children);
+  menuButton = anchor.matches?.("button") ? anchor : null;
   document.body.append(openMenu);
   const r = anchor.getBoundingClientRect ? anchor.getBoundingClientRect() : anchor;
   const w = openMenu.offsetWidth;
@@ -1398,7 +1402,14 @@ const menuList = (anchor, items) =>
 document.addEventListener(
   "pointerdown",
   (e) => {
-    if (openMenu && !openMenu.contains(e.target)) closeMenu();
+    if (!openMenu || openMenu.contains(e.target)) return;
+    closeMenu();
+    // A second click on a menu's own button only closes it.
+    const button = menuButton;
+    if (e.button || !button?.contains(e.target)) return;
+    const skip = (click) => click.stopPropagation();
+    button.parentNode.addEventListener("click", skip, true);
+    addEventListener("pointerup", () => setTimeout(() => button.parentNode.removeEventListener("click", skip, true)), { once: true });
   },
   true,
 );
@@ -1410,7 +1421,7 @@ addEventListener(
     if (e.key === "Escape" && openMenu) {
       e.preventDefault();
       closeMenu();
-      canvas.view.focus();
+      focusEditor();
     } else if (e.key === "Escape" && find.isOpen() && !dialogOpen && !e.isComposing && (!e.target.matches("input") || e.target.closest("#find"))) {
       e.preventDefault();
       find.close();
@@ -1848,18 +1859,44 @@ function paintWhere() {
   where.replaceChildren(...parts);
 }
 
+const canvasText = () => {
+  const { doc } = canvas.view.state;
+  return doc.textBetween(0, doc.content.size, "\n");
+};
+
 let countTimer;
-function countWords() {
+function paintWords() {
   clearTimeout(countTimer);
   countTimer = setTimeout(() => {
-    const doc = canvas.view.state.doc;
-    const text = doc.textBetween(0, doc.content.size, "\n");
-    const words = (text.match(/[\p{L}\p{N}][\p{L}\p{N}'\u2019_-]*/gu) || []).length;
-    $("#words").textContent = `${words.toLocaleString()} ${words === 1 ? "Word" : "Words"}`;
-    const chars = text.replace(/\n/g, "").length;
-    $("#chars").textContent = `${chars.toLocaleString()} ${chars === 1 ? "Character" : "Characters"}`;
-    $("#mins").textContent = words ? `${Math.max(1, Math.round(words / 230))} Min Read` : "";
+    const words = countWords(canvasText());
+    $("#words span").textContent = `${words.toLocaleString()} ${words === 1 ? "Word" : "Words"}`;
+    if (countCard.isConnected) fillCounts();
   }, 120);
+}
+
+// The rest of what there is to count, on a card above the word count.
+const countCard = h("div", { className: "counts" });
+countCard.setAttribute("role", "status");
+
+function fillCounts() {
+  const c = countAll(canvasText());
+  const row = (label, value) => h("div", {}, label, h("b", { textContent: value }));
+  const time = (n) => (n < 60 ? `${n} min` : `${Math.floor(n / 60).toLocaleString()} hr ${n % 60} min`);
+  countCard.replaceChildren(
+    row("Words", c.words.toLocaleString()),
+    row("Characters", c.characters.toLocaleString()),
+    row("Sentences", c.sentences.toLocaleString()),
+    h("hr"),
+    row("Reading time", time(c.reading)),
+    row("Speaking time", time(c.speaking)),
+  );
+}
+
+function showCounts() {
+  flushEdits();
+  fillCounts();
+  showMenu($("#words"), countCard);
+  $("#words").setAttribute("aria-expanded", true);
 }
 
 // ---------------------------------------------------------------- views and scroll sync
@@ -2288,7 +2325,7 @@ canvas = createEditor($("#sheet"), {
       paintOutline();
       const doc = canvas.view.state.doc;
       canvas.view.dom.classList.toggle("blank", doc.childCount === 1 && doc.firstChild.type === nodes.paragraph && !doc.firstChild.content.size);
-      countWords();
+      paintWords();
     }
     paintToolbar();
     paintBubble();
@@ -2431,6 +2468,8 @@ $("#font").onclick = () => {
 };
 $("#zoom").onclick = () => zoom.set(1);
 const aboveBar = (r, tip) => [(r.left + r.right - tip.offsetWidth) / 2, r.top - tip.offsetHeight - 8];
+$("#words").append(h("span"), h("i", { html: icons["chevron-down"] }));
+$("#words").onclick = showCounts;
 attachTextTip($("#zoom"), () => "Back to 100%", aboveBar, 280);
 attachTextTip($("#font"), () => !openMenu && "Typeface and line width", aboveBar, 280);
 $("#smaller").onclick = actions.smaller;
