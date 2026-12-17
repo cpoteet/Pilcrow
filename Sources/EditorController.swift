@@ -1,0 +1,384 @@
+import AppKit
+import WebKit
+
+// The one window: a native frame around the editor page. The page draws its
+// own title bar, so the window's title bar is transparent and the traffic
+// lights sit inside the page's top bar.
+@MainActor
+final class EditorController: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDelegate, NSMenuItemValidation {
+    let window: NSWindow
+    let webView: EditorWebView
+    let store = StateStore()
+    private var bridge: Bridge!
+    private(set) lazy var folders = FolderWatcher { [weak self] paths in
+        self?.call("folderChanged", JS.array(paths))
+    }
+    private(set) var isReady = false
+    var onReady: (() -> Void)?
+
+    // Height of the page's top bar, which the traffic lights are centred in.
+    private let barHeight: CGFloat = 48
+    private var isPlacingLights = false
+    private var lightsNeedPlacing = false
+
+    override init() {
+        let config = WKWebViewConfiguration()
+        config.setURLSchemeHandler(SchemeHandler(), forURLScheme: SchemeHandler.scheme)
+        config.websiteDataStore = .nonPersistent()
+        config.preferences.isElementFullscreenEnabled = false
+        config.suppressesIncrementalRendering = true
+
+        webView = EditorWebView(frame: .zero, configuration: config)
+        window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 1100, height: 760),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+            backing: .buffered,
+            defer: false
+        )
+        super.init()
+
+        bridge = Bridge(controller: self)
+        let content = config.userContentController
+        content.addScriptMessageHandler(bridge, contentWorld: .page, name: "pilcrow")
+        content.addUserScript(WKUserScript(
+            source: "window.__pilcrow = \(store.bootstrapJSON());",
+            injectionTime: .atDocumentStart,
+            forMainFrameOnly: true
+        ))
+
+        webView.navigationDelegate = self
+        webView.uiDelegate = self
+        webView.allowsMagnification = false
+        webView.allowsBackForwardNavigationGestures = false
+        // Until the page paints, show the desk colour rather than white.
+        webView.underPageBackgroundColor = Self.desk
+        webView.setValue(false, forKey: "drawsBackground")
+        #if DEBUG
+        webView.isInspectable = true
+        #endif
+
+        webView.onFileDrag = { [weak self] over in self?.call("dragging", over ? "true" : "false") }
+        webView.onFileDrop = { [weak self] paths in
+            self?.open(paths: paths)
+            NSApp.activate()
+        }
+
+        window.title = "Pilcrow"
+        window.titleVisibility = .hidden
+        window.titlebarAppearsTransparent = true
+        window.backgroundColor = Self.desk
+        window.minSize = NSSize(width: 560, height: 420)
+        window.isReleasedWhenClosed = false
+        window.delegate = self
+        window.contentView = webView
+        window.tabbingMode = .disallowed
+        window.setFrameAutosaveName("PilcrowWindow")
+        if !window.setFrameUsingName("PilcrowWindow") { window.center() }
+        watchTrafficLights()
+    }
+
+    // The page's desk colour, light and dark.
+    static let desk = NSColor(name: nil) { appearance in
+        appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            ? NSColor(srgbRed: 0x14 / 255, green: 0x11 / 255, blue: 0x17 / 255, alpha: 1)
+            : NSColor(srgbRed: 0xE4 / 255, green: 0xDF / 255, blue: 0xE7 / 255, alpha: 1)
+    }
+
+    func start() {
+        webView.load(URLRequest(url: URL(string: "\(SchemeHandler.scheme)://app/index.html")!))
+        // Show the window once the page has drawn, or soon regardless.
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(1.5))
+            self?.showWindow()
+        }
+    }
+
+    func pageReady() {
+        guard !isReady else { return }
+        isReady = true
+        showWindow()
+        // Typing goes straight into the document, not the title field.
+        window.makeFirstResponder(webView)
+        call("focus")
+        onReady?()
+    }
+
+    func showWindow() {
+        if !window.isVisible {
+            // Without this, opening the window tabs into the page's first
+            // field, and typing would rename the document.
+            window.makeFirstResponder(webView)
+            window.makeKeyAndOrderFront(nil)
+            layoutTrafficLights()
+        } else if window.isMiniaturized {
+            window.deminiaturize(nil)
+        } else {
+            window.makeKeyAndOrderFront(nil)
+        }
+    }
+
+    // MARK: Talking to the page
+
+    // argument is a JavaScript literal.
+    private func call(_ function: String, _ argument: String = "") {
+        guard isReady else { return }
+        webView.evaluateJavaScript("window.pilcrow && pilcrow.\(function)(\(argument))")
+    }
+
+    func run(_ action: String) { call("run", JS.string(action)) }
+    func open(paths: [String]) { call("open", JS.array(paths)) }
+    func activated() { call("activated") }
+
+    // Settle the page's edits, then write every backup to disk. The page hands
+    // over what it hasn't heard back about: those messages may still be on their
+    // way, and the app is about to go.
+    func flush(then done: @escaping @MainActor @Sendable () -> Void) {
+        // First let files being saved or renamed finish, so that the backups have
+        // their new names. A disk that has gone away mustn't keep the app open.
+        afterFlush = done
+        let limit = Timer(timeInterval: 10, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated { self?.handOver() }
+        }
+        RunLoop.main.add(limit, forMode: .common)
+        webView.callAsyncJavaScript("await window.pilcrow?.settled()", in: nil, in: .page) { [weak self] _ in
+            limit.invalidate()
+            self?.handOver()
+        }
+    }
+
+    // What to do once everything is safe. Cleared when it starts, so that it
+    // happens once.
+    private var afterFlush: (@MainActor @Sendable () -> Void)?
+
+    private func handOver() {
+        guard let done = afterFlush else { return }
+        afterFlush = nil
+        webView.evaluateJavaScript("window.pilcrow ? pilcrow.flush() : {}") { [store] changes, _ in
+            MainActor.assumeIsolated {
+                for (key, value) in changes as? [String: Any] ?? [:] {
+                    if let value = value as? String { store.set(key: key, value: value) } else { store.drop(key: key) }
+                }
+                store.waitForWrites()
+                FileOps.waitForWrites()
+                done()
+            }
+        }
+    }
+
+    // The menu bar sends each item's action name here.
+    @objc func menuAction(_ sender: NSMenuItem) {
+        if let name = sender.representedObject as? String { run(name) }
+    }
+
+    @objc func openRecent(_ sender: NSMenuItem) {
+        if let path = sender.representedObject as? String { open(paths: [path]) }
+    }
+
+    @objc func clearRecents(_ sender: NSMenuItem) {
+        run("clearRecents")
+    }
+
+    @objc func makeDefaultApp(_ sender: Any?) {
+        run("makeDefault")
+    }
+
+    @objc func copyErrors(_ sender: Any?) {
+        run("copyErrors")
+    }
+
+    func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        switch item.action {
+        case #selector(makeDefaultApp):
+            let isDefault = FileOps.isDefaultApp()
+            item.state = isDefault ? .on : .off
+            return !isDefault
+        case #selector(copyErrors):
+            return !["", "[]"].contains(store.value("errors") ?? "")
+        default:
+            return true
+        }
+    }
+
+    @objc func printDocument(_ sender: Any?) {
+        printOperation().runModal(for: window, delegate: nil, didRun: nil, contextInfo: nil)
+    }
+
+    // The same pages Print makes, written straight to a file.
+    func exportPDF(to path: String) async throws {
+        guard exporting == nil else { throw FileError("EBUSY: another export is still running") }
+        // Pages are made in a temporary file, so a failure leaves any file
+        // already at the path as it was.
+        let temporary = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).pdf")
+        defer { try? FileManager.default.removeItem(at: temporary) }
+        let operation = printOperation()
+        operation.printInfo.jobDisposition = .save
+        operation.printInfo.dictionary()[NSPrintInfo.AttributeKey.jobSavingURL] = temporary
+        operation.showsPrintPanel = false
+        operation.showsProgressPanel = false
+        let ok = await withCheckedContinuation { continuation in
+            exporting = continuation
+            operation.runModal(
+                for: window, delegate: self,
+                didRun: #selector(exportFinished(_:success:contextInfo:)), contextInfo: nil
+            )
+        }
+        guard ok, let data = try? Data(contentsOf: temporary), !data.isEmpty else {
+            throw FileError("EIO: macOS couldn\u{2019}t make the PDF")
+        }
+        do {
+            try data.write(to: URL(fileURLWithPath: path), options: .atomic)
+        } catch {
+            throw FileOps.fileError(error)
+        }
+    }
+
+    private var exporting: CheckedContinuation<Bool, Never>?
+
+    // AppKit calls this from the thread that made the pages, not the main one.
+    @objc private nonisolated func exportFinished(_ operation: NSPrintOperation, success: Bool, contextInfo: UnsafeMutableRawPointer?) {
+        Task { @MainActor in
+            exporting?.resume(returning: success)
+            exporting = nil
+        }
+    }
+
+    private func printOperation() -> NSPrintOperation {
+        let info = NSPrintInfo.shared.copy() as! NSPrintInfo
+        info.topMargin = 54
+        info.bottomMargin = 54
+        info.leftMargin = 54
+        info.rightMargin = 54
+        info.isVerticallyCentered = false
+        info.isHorizontallyCentered = false
+        let operation = webView.printOperation(with: info)
+        operation.view?.frame = webView.bounds
+        operation.jobTitle = window.title
+        return operation
+    }
+
+    // MARK: Window chrome
+
+    // Centre the traffic lights in the page's top bar, 16 points from the edge.
+    func layoutTrafficLights() {
+        guard !window.styleMask.contains(.fullScreen),
+              let close = window.standardWindowButton(.closeButton),
+              let mini = window.standardWindowButton(.miniaturizeButton),
+              let zoom = window.standardWindowButton(.zoomButton),
+              let titlebar = close.superview,
+              let container = titlebar.superview
+        else { return }
+        isPlacingLights = true
+        defer { isPlacingLights = false }
+        var frame = container.frame
+        frame.size.height = barHeight
+        frame.origin.y = window.frame.height - barHeight
+        container.frame = frame
+        titlebar.frame = container.bounds
+        for (i, button) in [close, mini, zoom].enumerated() {
+            button.setFrameOrigin(NSPoint(
+                x: 16 + CGFloat(i) * 20,
+                y: ((barHeight - button.frame.height) / 2).rounded()
+            ))
+        }
+    }
+
+    // AppKit puts the title bar back to its own layout whenever the title, the
+    // edited dot, the file or the appearance changes. Each time it does, centre
+    // the lights again once it has finished, before the next frame is drawn.
+    private func watchTrafficLights() {
+        guard let zoom = window.standardWindowButton(.zoomButton),
+              let container = zoom.superview?.superview
+        else { return }
+        for view in [container, zoom] {
+            view.postsFrameChangedNotifications = true
+            NotificationCenter.default.addObserver(
+                self, selector: #selector(trafficLightsMoved), name: NSView.frameDidChangeNotification, object: view
+            )
+        }
+    }
+
+    @objc private func trafficLightsMoved(_ notification: Notification) {
+        guard !isPlacingLights, !lightsNeedPlacing else { return }
+        lightsNeedPlacing = true
+        RunLoop.main.perform(inModes: [.common]) { [weak self] in
+            MainActor.assumeIsolated {
+                self?.lightsNeedPlacing = false
+                self?.layoutTrafficLights()
+            }
+        }
+    }
+
+    func windowDidResize(_ notification: Notification) { layoutTrafficLights() }
+    func windowDidBecomeKey(_ notification: Notification) { layoutTrafficLights() }
+
+    func windowWillEnterFullScreen(_ notification: Notification) {
+        webView.evaluateJavaScript("window.pilcrow && pilcrow.fullScreen(true)")
+    }
+
+    func windowDidExitFullScreen(_ notification: Notification) {
+        webView.evaluateJavaScript("window.pilcrow && pilcrow.fullScreen(false)")
+        layoutTrafficLights()
+    }
+
+    // Dragging the page's top bar moves the window.
+    func dragWindow() {
+        guard NSEvent.pressedMouseButtons & 1 != 0, let event = webView.lastMouseDown else { return }
+        window.performDrag(with: event)
+    }
+
+    // Follows System Settings › Desktop & Dock › Double-click a window's title bar.
+    func titlebarDoubleClick() {
+        switch UserDefaults.standard.string(forKey: "AppleActionOnDoubleClick") {
+        case "Minimize": window.performMiniaturize(nil)
+        case "None": break
+        default: window.performZoom(nil)
+        }
+    }
+
+    // MARK: Web view delegates
+
+    // The page never navigates away; links open in the default browser.
+    func webView(
+        _ webView: WKWebView,
+        decidePolicyFor navigationAction: WKNavigationAction,
+        preferences: WKWebpagePreferences
+    ) async -> (WKNavigationActionPolicy, WKWebpagePreferences) {
+        guard let url = navigationAction.request.url else { return (.cancel, preferences) }
+        // Only the app's own page, never a file on disk shown as one.
+        if url.scheme == SchemeHandler.scheme { return (url.host == "app" ? .allow : .cancel, preferences) }
+        if ["http", "https", "mailto"].contains(url.scheme?.lowercased() ?? "") {
+            NSWorkspace.shared.open(url)
+        }
+        return (.cancel, preferences)
+    }
+
+    func webView(
+        _ webView: WKWebView,
+        createWebViewWith configuration: WKWebViewConfiguration,
+        for navigationAction: WKNavigationAction,
+        windowFeatures: WKWindowFeatures
+    ) -> WKWebView? {
+        if let url = navigationAction.request.url,
+           ["http", "https", "mailto"].contains(url.scheme?.lowercased() ?? "") {
+            NSWorkspace.shared.open(url)
+        }
+        return nil
+    }
+
+    // If WebKit's content process ever dies, reload: every tab is backed up.
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        isReady = false
+        store.waitForWrites()
+        webView.configuration.userContentController.removeAllUserScripts()
+        webView.configuration.userContentController.addUserScript(WKUserScript(
+            source: "window.__pilcrow = \(store.bootstrapJSON());",
+            injectionTime: .atDocumentStart,
+            forMainFrameOnly: true
+        ))
+        webView.reload()
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        NSApp.terminate(nil)
+    }
+}

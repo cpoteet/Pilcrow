@@ -1,0 +1,84 @@
+# Pilcrow
+
+A fast, native Markdown editor for the Mac. You write on a page that looks finished, and Pilcrow keeps your files exactly as you wrote them.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/images/screenshot-dark.png">
+  <img src=".github/images/screenshot-light.png" alt="Pilcrow with a folder of notes in the sidebar and a formatted document open on the page">
+</picture>
+
+## Install
+
+1. Download **Pilcrow-1.0.0.zip** from the [Releases page](https://github.com/cpoteet/Pilcrow/releases).
+2. Unzip it and drag **Pilcrow** into your Applications folder.
+3. Open it. The first time, a short tour shows you around.
+
+Pilcrow runs on Apple silicon and Intel Macs with macOS 14.5 (Sonoma) or later.
+
+To open Markdown files in Pilcrow when you double-click them, choose **Pilcrow › Make Pilcrow the Default for Markdown**.
+
+## A quick tour
+
+### Three ways to see a document
+
+- **Canvas** is the finished page. Type and format as you would in any word processor.
+- **Markdown** is the text behind it.
+- **Split** shows both side by side and scrolls them together.
+
+### Formatting
+
+The toolbar has headings, lists, links, tables, code and the rest. Rest the pointer on a button to see the Markdown it writes and its keyboard shortcut.
+
+You can also type `/` on an empty line, or after a space, and pick what you want from the menu. Keep typing to narrow it down, as in `/table` or `/todo`. If you already know Markdown, just type it: `## ` starts a heading, and `**bold**` turns bold.
+
+### Files and outline
+
+Choose **File › Open Folder…** to keep a folder of notes in the sidebar. It shows the folders and files that matter for writing and leaves out the rest.
+
+The **Outline** tab lists your headings and highlights where you are. Click one to go there.
+
+To rename a file, click its name at the top of the window and type a new one.
+
+### Find and replace
+
+Press ⌘F. Matches light up as you type, and **Aa** makes capitals count.
+
+### Links, images and tables
+
+Select some text and press ⌘K to add a link. For pictures, use the **Image** button and choose a file or paste a web address. The **Table** button lets you pick a size, and a small bar above the table adds and removes rows and columns.
+
+### Sharing
+
+The **Export** button makes a PDF, or a web page with your pictures built in. **Copy as Rich Text** is for pasting into an email or a word processor.
+
+### Your files stay yours
+
+- Opening a file never reformats it. When you save, only the parts you edited are rewritten, in the style the file already uses.
+- You can quit at any time without being asked to save. Your tabs, including ones you never saved, are there when you come back.
+- If another app changes a file you have open, Pilcrow picks up the change. If you have edits of your own, it asks before saving over it.
+
+## Keyboard shortcuts
+
+| To do this                         | Press               |
+| ---------------------------------- | ------------------- |
+| New, open, save                    | ⌘N, ⌘O, ⌘S          |
+| Open a folder                      | ⌥⌘O                 |
+| Canvas, Split, Markdown            | ⌘1, ⌘2, ⌘3          |
+| Show or hide the sidebar           | ⌃⌘S                 |
+| Show or hide the outline           | ⇧⌘O                 |
+| Next or previous tab               | ⌃Tab, ⌃⇧Tab         |
+| Headings 1 to 6, plain text        | ⌥⌘1 to ⌥⌘6, ⌥⌘0     |
+| Bold, italic, code                 | ⌘B, ⌘I, ⌘E          |
+| Link                               | ⌘K                  |
+| Bulleted, numbered, task list      | ⇧⌘8, ⇧⌘7, ⇧⌘9       |
+| Clear formatting                   | ⌘\                  |
+| Find, next match, previous match   | ⌘F, ⌘G, ⇧⌘G         |
+| Bigger or smaller text             | ⌘+, ⌘−              |
+
+## Building from source
+
+You need Apple's Command Line Tools (`xcode-select --install`), not Xcode. `./build.sh` builds Pilcrow and opens it. [CLAUDE.md](CLAUDE.md) explains how the project is put together.
+
+## License
+
+Pilcrow is free to use for anything, including paid work, but not to sell or redistribute. See the [license](LICENSE.md). The open-source libraries and fonts it includes are listed in [NOTICES.md](NOTICES.md).

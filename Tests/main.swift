@@ -1,0 +1,168 @@
+import Foundation
+
+// Small checks of the native side. Run with ./test.sh.
+var failures = 0
+@MainActor
+func check(_ ok: Bool, _ what: String, line: Int = #line) {
+    if !ok {
+        failures += 1
+        print("✗ \(what) (line \(line))")
+    }
+}
+
+// JavaScript literals survive quotes, newlines and non-ASCII.
+check(JS.string("a\"b\nc") == "\"a\\\"b\\nc\"", "JS.string escapes")
+check(JS.array(["/x y/é.md"]).contains("é.md"), "JS.array keeps text")
+
+// File errors carry the errno codes the page relies on.
+let missing = "/nonexistent-\(UUID().uuidString)/a.md"
+do {
+    _ = try FileOps.stat(missing)
+    check(false, "stat of a missing file throws")
+} catch let e as FileError {
+    check(e.message.hasPrefix("ENOENT"), "missing file is ENOENT, got \(e.message)")
+} catch {
+    check(false, "unexpected error \(error)")
+}
+
+// Writing and reading back round-trips bytes and reports a modification time.
+let dir = FileManager.default.temporaryDirectory.appendingPathComponent("pilcrow-tests-\(UUID().uuidString)")
+try! FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+let path = dir.appendingPathComponent("doc.md").path
+let text = "\u{FEFF}# Héllo\r\n\r\nWorld\r\n"
+let mtime = try! FileOps.write(path, text: text)
+check(mtime > 0, "write returns a modification time")
+let read = try! FileOps.read(path)
+let data = Data(base64Encoded: read["data"] as! String)!
+check(data == Data(text.utf8), "read returns the bytes written")
+check(read["mtime"] as? Double == mtime, "read and write agree on the modification time")
+do {
+    _ = try FileOps.read(dir.path)
+    check(false, "reading a folder throws")
+} catch let e as FileError {
+    check(e.message.hasPrefix("EISDIR"), "a folder is EISDIR, got \(e.message)")
+} catch {
+    check(false, "unexpected error \(error)")
+}
+// Saving through a symbolic link changes the file it points to, not the link.
+let link = dir.appendingPathComponent("link.md").path
+try! FileManager.default.createSymbolicLink(atPath: link, withDestinationPath: path)
+let linkTime = try! FileOps.write(link, text: "new")
+check((try? FileManager.default.destinationOfSymbolicLink(atPath: link)) != nil, "a link is still a link after saving")
+check(FileManager.default.contents(atPath: path) == Data("new".utf8), "saving a link writes its target")
+check(try! FileOps.stat(path)["mtime"] as? Double == linkTime, "a link reports its target's modification time")
+
+// Saving keeps what the file carries besides its text: Finder tags and other
+// attributes, its creation date and its permissions.
+let kept = dir.appendingPathComponent("kept.md").path
+_ = try! FileOps.write(kept, text: "old")
+try! (URL(fileURLWithPath: kept) as NSURL).setResourceValue(["Blue", "Draft"], forKey: .tagNamesKey)
+setxattr(kept, "com.example.note", "hello", 5, 0, 0)
+let born = Date(timeIntervalSince1970: 1_000_000_000)
+try! FileManager.default.setAttributes([.creationDate: born, .posixPermissions: 0o640], ofItemAtPath: kept)
+_ = try! FileOps.write(kept, text: "new")
+check(FileManager.default.contents(atPath: kept) == Data("new".utf8), "the new text is saved")
+check((try? URL(fileURLWithPath: kept).resourceValues(forKeys: [.tagNamesKey]))?.tagNames == ["Blue", "Draft"], "saving keeps Finder tags")
+check(getxattr(kept, "com.example.note", nil, 0, 0, 0) == 5, "saving keeps other attributes")
+let keptAttributes = try! FileManager.default.attributesOfItem(atPath: kept)
+check(keptAttributes[.creationDate] as? Date == born, "saving keeps the creation date")
+check((keptAttributes[.posixPermissions] as? NSNumber)?.intValue == 0o640, "saving keeps the permissions")
+try! FileManager.default.setAttributes([.posixPermissions: 0o444], ofItemAtPath: kept)
+do {
+    _ = try FileOps.write(kept, text: "no")
+    check(false, "a read-only file is refused")
+} catch {
+    check((error as? FileError)?.message.hasPrefix("EACCES") == true, "a read-only file is EACCES, got \(error)")
+}
+check(FileManager.default.contents(atPath: kept) == Data("new".utf8), "a refused save changes nothing")
+// A folder where the document used to be is left alone.
+let usurper = dir.appendingPathComponent("usurper.md").path
+try! FileManager.default.createDirectory(atPath: usurper, withIntermediateDirectories: true)
+_ = try! FileOps.write(usurper + "/inside.md", text: "inside")
+do {
+    _ = try FileOps.write(usurper, text: "document")
+    check(false, "saving over a folder throws")
+} catch {
+    check((error as? FileError)?.message.hasPrefix("EISDIR") == true, "saving over a folder is EISDIR, got \(error)")
+}
+check(FileManager.default.contents(atPath: usurper + "/inside.md") == Data("inside".utf8), "what is in the folder stays")
+check(try! FileOps.stat(link)["id"] as? String == FileOps.stat(path)["id"] as? String, "a link and its target have one id")
+check(FileOps.expand("~/x") == NSHomeDirectory() + "/x", "tilde expands")
+
+// What a throwing call's error starts with, or "" if it didn't throw.
+func code(_ body: () throws -> Void) -> String {
+    do {
+        try body()
+        return ""
+    } catch {
+        return String(((error as? FileError)?.message ?? "\(error)").prefix { $0 != ":" })
+    }
+}
+
+// Renaming keeps the contents, never replaces a file, and can change only the case.
+let files = FileManager.default
+let folder = dir.appendingPathComponent("rename").path
+try! files.createDirectory(atPath: folder, withIntermediateDirectories: true)
+_ = try! FileOps.write(folder + "/one.md", text: "1")
+_ = try! FileOps.write(folder + "/two.md", text: "2")
+check(code { _ = try FileOps.rename(folder + "/one.md", to: "two.md") } == "EEXIST", "renaming onto another file is EEXIST")
+// Only where "two.md" and "TWO.md" are one name, as they are on most Macs.
+if files.fileExists(atPath: folder + "/TWO.md") {
+    check(code { _ = try FileOps.rename(folder + "/one.md", to: "TWO.md") } == "EEXIST", "renaming onto another file in another case is EEXIST")
+}
+check(files.contents(atPath: folder + "/two.md") == Data("2".utf8), "the other file is untouched")
+for bad in ["", ".md", "a/b.md", "a:b.md"] {
+    check(code { _ = try FileOps.rename(folder + "/one.md", to: bad) } == "EINVAL", "\"\(bad)\" is refused")
+}
+check(code { _ = try FileOps.rename(folder + "/gone.md", to: "x.md") } == "ENOENT", "renaming a missing file is ENOENT")
+check(try! FileOps.rename(folder + "/one.md", to: "Caf\u{E9}.md") == folder + "/Caf\u{E9}.md", "rename returns the new path")
+check(!files.fileExists(atPath: folder + "/one.md"), "the old name is gone")
+_ = try! FileOps.rename(folder + "/two.md", to: "Two.md")
+check(try! files.contentsOfDirectory(atPath: folder).contains("Two.md"), "only the case can change")
+
+// Folders first, then Markdown and text files, by name whatever the case.
+let tree = dir.appendingPathComponent("tree").path
+for name in ["beta", "Alpha", ".hidden", "Thing.app"] {
+    try! files.createDirectory(atPath: tree + "/" + name, withIntermediateDirectories: true)
+}
+for name in ["b.md", "A.markdown", "c.TXT", "note10.md", "note2.md", "photo.png", ".secret.md", "d.mdown", "e.mkd"] {
+    _ = try! FileOps.write(tree + "/" + name, text: "")
+}
+try! files.createSymbolicLink(atPath: tree + "/linked", withDestinationPath: folder)
+let listing = try! FileOps.listDir(tree)
+check(
+    listing.map(\.name) == ["Alpha", "beta", "linked", "A.markdown", "b.md", "c.TXT", "d.mdown", "e.mkd", "note2.md", "note10.md"],
+    "listDir order, got \(listing.map(\.name))"
+)
+check(listing.prefix(3).allSatisfy(\.isFolder) && !listing[3].isFolder, "folders are marked")
+check(listing[3].path == tree + "/A.markdown", "entries carry their path")
+check(try! FileOps.listDir(tree + "/linked").first?.path.hasPrefix(tree + "/linked/") == true, "a linked folder opens, under its own path")
+check(code { _ = try FileOps.listDir(tree + "/gone") } == "ENOENT", "listing a missing folder is ENOENT")
+
+// Build folders and Xcode's bundles are not listed, and a folder counts as
+// holding Markdown however deep it is, but not for what is in those.
+let project = dir.appendingPathComponent("project").path
+for name in ["Assets.xcassets/AccentColor.colorset", "node_modules/pkg", "dist", "site/demo/editor", "site/build", "deep/a/b/c", "text", "docs", ".git"] {
+    try! files.createDirectory(atPath: project + "/" + name, withIntermediateDirectories: true)
+}
+for name in ["node_modules/pkg/README.md", "dist/x.md", "site/build/x.md", "deep/a/b/c/note.MD", "text/robots.txt", "docs/a.md", "site/.hidden.md"] {
+    _ = try! FileOps.write(project + "/" + name, text: "")
+}
+check(try! FileOps.listDir(project).map(\.name) == ["deep", "docs", "site", "text"], "bundles and build folders are left out")
+check(FileOps.holdsMarkdown(project + "/deep") && FileOps.holdsMarkdown(project + "/docs"), "Markdown is found at any depth")
+check(!FileOps.holdsMarkdown(project + "/site") && !FileOps.holdsMarkdown(project + "/text"), "a folder without Markdown is known")
+try! files.createDirectory(atPath: project + "/links/in", withIntermediateDirectories: true)
+try! files.createSymbolicLink(atPath: project + "/links/in/up", withDestinationPath: project + "/links")
+check(!FileOps.holdsMarkdown(project + "/links"), "links in a circle end")
+try! files.createSymbolicLink(atPath: project + "/links/docs", withDestinationPath: project + "/docs")
+check(FileOps.holdsMarkdown(project + "/links"), "Markdown is found through a link")
+check(FileOps.holdsMarkdown(project + "/site", limit: 1), "a tree too big to search is kept")
+
+try? FileManager.default.removeItem(at: dir)
+
+if failures == 0 {
+    print("✓ Swift tests passed")
+} else {
+    print("✗ \(failures) Swift check(s) failed")
+    exit(1)
+}

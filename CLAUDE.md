@@ -1,0 +1,108 @@
+# Pilcrow
+
+Native macOS Markdown editor. A Swift/AppKit shell around a WKWebView page.
+README.md is the user guide. Everything about the code is here.
+
+## Layout
+
+- `Sources/` is the app, compiled with `swiftc` directly:
+  - `main.swift`, `AppDelegate.swift`: start up, files opened from Finder, quitting.
+  - `EditorController.swift`: the one window, its title bar, printing and PDF,
+    and calls into the page (`window.pilcrow`).
+  - `EditorWebView.swift`: the web view, files dropped on it, its context menu.
+  - `Bridge.swift`: everything the page asks of the app, as `{ cmd, ...args }`.
+  - `FileOps.swift`: reading, saving, renaming and listing files.
+  - `FolderWatcher.swift`: the sidebar's folder. Lists it, hides folders
+    without Markdown, and reports changes from FSEvents.
+  - `StateStore.swift`: preferences, recent files and tab backups.
+  - `SchemeHandler.swift`: serves the page at `pilcrow://app/` and pictures on
+    disk at `pilcrow://file/`.
+  - `MainMenu.swift`: the menu bar. Most items run a named action in the page.
+- `web/src/` is the editor page:
+  - `markdown.js` reads and writes Markdown, keeping the source of every block
+    that hasn't been edited.
+  - `schema.js`, `editor.js`, `commands.js`: the canvas (ProseMirror).
+  - `source-commands.js`: the toolbar's commands in the Markdown view (CodeMirror).
+  - `app.js`: tabs, toolbar, views, outline, popovers, messages, saving.
+  - `files.js`: the Files tab. `find.js`: find and replace, for both views.
+  - `slash.js`: the menu that typing "/" opens. `clear.js`: Clear Formatting,
+    one set of rules for both views.
+  - `export.js`, `export.css`: exported HTML and rich text.
+  - `native.js`: the page's side of the bridge, and saved state.
+- `Resources/web/` is what ships: `index.html` (markup and styles), fonts, and
+  `app.js`, which is built from `web/src/` and committed.
+- `Tests/main.swift` checks the Swift side; `web/test/` the Markdown engine.
+
+## Build and test
+
+- `./build.sh` (zsh) builds `dist/Pilcrow.app`, signs it ad hoc and opens it. It
+  closes a copy that is running from there. `PILCROW_BUILD_ONLY=1` skips the
+  launch, `PILCROW_DEBUG=1` makes the page inspectable in Safari's Develop menu,
+  `PILCROW_APP=/path/Pilcrow.app` builds somewhere else.
+- `./install.sh` builds and copies it to /Applications.
+- `./test.sh` runs the Swift checks, a full compile, and `npm test` in `web/`
+  when its node_modules exist.
+- After editing `web/src/`, run `web/build.sh` (Node 20 or later) and commit the
+  rebuilt `Resources/web/app.js` with the source change.
+- Keep the project free of Xcode projects and Swift Package Manager. The Command
+  Line Tools are the only build requirement.
+- The oldest macOS is 14.5, because the page's colors use `light-dark()`
+  (Safari 17.5). It is set in `Info.plist`, `build.sh` and `test.sh`.
+
+## Release
+
+`./release.sh` makes `release/Pilcrow-<version>.zip` from a clean commit: tests,
+a build for Apple silicon and Intel, a Developer ID signature with the hardened
+runtime, notarization, stapling, and a Gatekeeper check of the unpacked zip.
+
+- The version is in `Resources/Info.plist`, twice: `CFBundleShortVersionString`
+  and `CFBundleVersion` are always the same.
+- It needs the Developer ID certificate and a notarytool login in the keychain.
+  `PILCROW_SIGNING_IDENTITY` and `PILCROW_NOTARY_PROFILE` name others. Never
+  create or type credentials; if one is missing, stop and say so.
+- No entitlements are needed: WebKit runs the page in its own process.
+- Pilcrow is not open source: `LICENSE.md` has the same terms as Quill's. After
+  adding or updating a library that ends up in `app.js`, or a font, update
+  `NOTICES.md`. The build puts both in the app and shows them in About.
+
+## Rules that matter
+
+- Markdown round-tripping is the core promise: `serializeDoc` must return the
+  input byte for byte for an unedited document, and rewrite only edited blocks,
+  each in its own style (`ownStyle`). Add a case to `web/test/markdown.test.js`
+  for any change there.
+- Saving goes through `FileOps.write`, which swaps in a new file and keeps the
+  old one's tags, dates and permissions. Don't write documents any other way.
+- File work runs off the main thread with `FileOps.inBackground`. Writes are in
+  one queue, and quitting waits for it.
+- The page talks to Swift only through `web/src/native.js` and `Bridge.swift`.
+  Errors from file calls start with an errno-style code (ENOENT, EACCES, EISDIR,
+  EEXIST, EFBIG) because the page branches on them.
+- The page has no localStorage: `StateStore` injects the saved state before the
+  page loads and gets every change back through `storeSet`/`storeDrop`. State is
+  one small file per key in `~/Library/Application Support/Pilcrow/State/`.
+- Quitting never prompts: every tab is backed up as you type.
+  `applicationShouldTerminate` asks the page to flush, and the page returns what
+  the app hasn't confirmed, since messages on their way would be lost.
+- A document is untrusted. Its HTML is shown as text, links are limited to web
+  and mail addresses, the web view only ever navigates to `pilcrow://app`, and
+  `index.html` has a Content Security Policy.
+- Keyboard shortcuts belong to the menu bar. Don't also bind them in the page:
+  the page sees the key first and the menu never would. `notInMenu` in `app.js`
+  keeps CodeMirror's own bindings out of the way. Control-Tab is the exception,
+  since WebKit doesn't pass it on.
+- AppKit calls a print operation's `didRun` off the main thread, so that callback
+  must be `nonisolated` or the app crashes.
+- The title bar is transparent; the page draws the bar. The traffic lights are
+  moved into it by `EditorController.layoutTrafficLights`, and the page's `.mac`
+  class leaves 86px for them.
+- Red means unsaved or not found. Everything else that is colored uses the blue
+  accent.
+
+## Testing in the app
+
+- Test in a separate copy, never in the one the owner has open: build with
+  `PILCROW_APP` to another path, change its bundle identifier, and run its binary
+  with `CFFIXED_USER_HOME` set to a scratch folder so it has its own saved state.
+- Keep screenshots and scratch files out of the repository, apart from the
+  README's in `.github/images/`.

@@ -1,0 +1,430 @@
+// The canvas: a ProseMirror editor over the Markdown document.
+import { EditorState, Plugin, TextSelection } from "prosemirror-state";
+import { EditorView, Decoration, DecorationSet } from "prosemirror-view";
+import { Slice } from "prosemirror-model";
+import { keymap } from "prosemirror-keymap";
+import { baseKeymap, chainCommands, exitCode, setBlockType, lift } from "prosemirror-commands";
+import { history, undo, redo, closeHistory } from "prosemirror-history";
+import { InputRule, inputRules, textblockTypeInputRule, wrappingInputRule } from "prosemirror-inputrules";
+import { dropCursor } from "prosemirror-dropcursor";
+import { gapCursor } from "prosemirror-gapcursor";
+import { tableEditing, goToNextCell, isInTable } from "prosemirror-tables";
+import { search } from "prosemirror-search";
+import { createHighlightPlugin } from "prosemirror-highlight";
+import { createParser } from "prosemirror-highlight/lowlight";
+import { createLowlight, common } from "lowlight";
+import { schema, nodes, marks } from "./schema.js";
+import { parseMarkdown, parsePasted, sliceToMarkdown, looksLikeMarkdown } from "./markdown.js";
+import {
+  ancestor,
+  liftItem,
+  sinkItem,
+  tableEnter,
+  tableTab,
+  codeTab,
+  listEnter,
+  hardBreak,
+} from "./commands.js";
+
+export const lowlight = createLowlight(common);
+
+// Typing `**word**` and friends applies the mark and drops the markers.
+const markRule = (re, markName) =>
+  new InputRule(re, (state, match, start, end) => {
+    if (state.doc.rangeHasMark(start, end, marks.code)) return null;
+    const from = start + match[1].length;
+    const inner = match[2];
+    const tr = state.tr;
+    const existing = state.doc.resolve(from).marks();
+    return tr
+      .replaceWith(from, end, schema.text(inner, marks[markName].create().addToSet(existing)))
+      .removeStoredMark(marks[markName]);
+  });
+
+const rules = inputRules({
+  rules: [
+    textblockTypeInputRule(/^(#{1,6})\s$/, nodes.heading, (m) => ({ level: m[1].length })),
+    // "[ ] " or "[x] " at the start of a list item makes it a task.
+    new InputRule(/^\[([ xX])\]\s$/, (state, match, start, end) => {
+      const item = ancestor(state, ["list_item"]);
+      if (!item || item.node.firstChild !== state.selection.$from.parent) return null;
+      return state.tr.delete(start, end).setNodeMarkup(item.pos, null, { checked: match[1] !== " " });
+    }),
+    wrappingInputRule(/^\s*([-+*])\s$/, nodes.bullet_list),
+    wrappingInputRule(
+      /^(\d+)[.)]\s$/,
+      nodes.ordered_list,
+      (m) => ({ start: +m[1], tight: true }),
+      (m, node) => node.childCount + node.attrs.start === +m[1],
+    ),
+    wrappingInputRule(/^\s*>\s$/, nodes.blockquote),
+    textblockTypeInputRule(/^```([\w+#-]*)\s$/, nodes.code_block, (m) => ({ lang: m[1] || "" })),
+    new InputRule(/^(---|\*\*\*|___)$/, (state, match, start, end) => {
+      const $start = state.doc.resolve(start);
+      if ($start.parent.type !== nodes.paragraph || isInTable(state)) return null;
+      // Only a whole line of dashes is a divider: keep any text after the cursor.
+      if (end !== $start.end()) return null;
+      const tr = state.tr.replaceWith($start.before(), $start.after(), [
+        nodes.horizontal_rule.create(),
+        nodes.paragraph.create(),
+      ]);
+      return tr.setSelection(TextSelection.near(tr.doc.resolve($start.before() + 2), 1));
+    }),
+    markRule(/(^|[\s(])\*\*([^*\s](?:[^*]*[^*\s])?)\*\*$/, "strong"),
+    markRule(/(^|[\s(])~~([^~\s](?:[^~]*[^~\s])?)~~$/, "strike"),
+    markRule(/(^|[\s(])`([^`]+)`$/, "code"),
+    markRule(/(^|[\s(])\*([^*\s](?:[^*]*[^*\s])?)\*$/, "em"),
+    markRule(/(^|[\s(])_([^_\s](?:[^_]*[^_\s])?)_$/, "em"),
+  ],
+});
+
+// Markdown tables have one header row and one alignment per column, so keep
+// every cell in line with the header row after each change.
+const tableShape = new Plugin({
+  appendTransaction(transactions, _old, state) {
+    if (!transactions.some((tr) => tr.docChanged)) return null;
+    let tr = null;
+    state.doc.descendants((node, pos) => {
+      if (node.type !== nodes.table) return !node.isTextblock;
+      const aligns = [];
+      node.firstChild.forEach((cell) => aligns.push(cell.attrs.align));
+      node.forEach((row, rowOffset, r) =>
+        row.forEach((cell, cellOffset, c) => {
+          const type = r ? nodes.table_cell : nodes.table_header;
+          const align = aligns[c] ?? null;
+          if (cell.type !== type || cell.attrs.align !== align)
+            (tr = tr || state.tr).setNodeMarkup(pos + 1 + rowOffset + 1 + cellOffset, type, { ...cell.attrs, align });
+        }),
+      );
+      return false;
+    });
+    return tr;
+  },
+});
+
+// Marks what a popover is about while the popover has the cursor: the text, or
+// the spot where something will go.
+const held = new Plugin({
+  state: {
+    init: () => DecorationSet.empty,
+    apply: (tr, marks) => {
+      const range = tr.getMeta(held);
+      if (range === undefined) return marks.map(tr.mapping, tr.doc);
+      if (!range) return DecorationSet.empty;
+      const { from, to } = range;
+      return DecorationSet.create(tr.doc, [
+        from === to
+          ? Decoration.widget(from, () => el("span", { className: "heldspot" }), { marks: [] })
+          : Decoration.inline(from, to, { class: "held" }),
+      ]);
+    },
+  },
+  props: { decorations: (state) => held.getState(state) },
+});
+
+const el = (tag, props = {}, ...children) => {
+  const node = Object.assign(document.createElement(tag), props);
+  node.append(...children);
+  return node;
+};
+
+// List items: task items get a real checkbox.
+class ListItemView {
+  constructor(node, view, getPos) {
+    this.task = node.attrs.checked != null;
+    this.dom = el("li");
+    this.node = node;
+    if (this.task) {
+      this.dom.className = "task";
+      this.box = el("input", { type: "checkbox", checked: node.attrs.checked, ariaLabel: "Done" });
+      this.box.onchange = () => {
+        view.dispatch(view.state.tr.setNodeMarkup(getPos(), null, { checked: this.box.checked }));
+      };
+      const label = el("label", { className: "tick", contentEditable: "false" }, this.box);
+      this.contentDOM = el("div");
+      this.dom.append(label, this.contentDOM);
+      this.paint(node);
+    } else this.contentDOM = this.dom;
+  }
+  paint(node) {
+    this.box.checked = node.attrs.checked;
+    this.dom.classList.toggle("done", node.attrs.checked);
+  }
+  update(node) {
+    if (node.type !== this.node.type || (node.attrs.checked != null) !== this.task) return false;
+    this.node = node;
+    if (this.task) this.paint(node);
+    return true;
+  }
+  stopEvent(event) {
+    return this.task && this.box.parentNode.contains(event.target);
+  }
+  ignoreMutation(m) {
+    return m.type !== "selection" && !this.contentDOM.contains(m.target);
+  }
+}
+
+// Code blocks: a language field and a Copy button above the code.
+class CodeBlockView {
+  constructor(node, view, getPos, copyText) {
+    this.node = node;
+    this.lang = el("input", { value: node.attrs.lang, placeholder: "plain text", spellcheck: false, ariaLabel: "Code language" });
+    this.lang.setAttribute("list", "langs");
+    const commit = () => {
+      const lang = this.lang.value.trim().split(/\s+/)[0] || "";
+      if (lang !== this.node.attrs.lang)
+        view.dispatch(view.state.tr.setNodeMarkup(getPos(), null, { ...this.node.attrs, lang }));
+    };
+    this.lang.onchange = commit;
+    this.lang.onkeydown = (e) => {
+      if (e.key === "Enter" || e.key === "Escape") {
+        e.preventDefault();
+        commit();
+        view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, getPos() + 1)));
+        view.focus();
+      }
+    };
+    this.copy = el("button", { type: "button", textContent: "Copy" });
+    this.copy.onclick = () =>
+      copyText(this.node.textContent).then(
+        () => {
+          this.copy.textContent = "Copied";
+          setTimeout(() => (this.copy.textContent = "Copy"), 1200);
+        },
+        () => (this.copy.textContent = "Not allowed"),
+      );
+    this.head = el("div", { className: "codehead", contentEditable: "false" }, this.lang, this.copy);
+    this.contentDOM = el("code");
+    this.dom = el("div", { className: "code" }, this.head, el("pre", {}, this.contentDOM));
+  }
+  update(node) {
+    if (node.type !== this.node.type) return false;
+    this.node = node;
+    if (document.activeElement !== this.lang) this.lang.value = node.attrs.lang;
+    return true;
+  }
+  stopEvent(event) {
+    return this.head.contains(event.target);
+  }
+  ignoreMutation(m) {
+    return m.type !== "selection" && !this.contentDOM.contains(m.target);
+  }
+}
+
+// Images: resolved through the app (local files, relative paths), with a
+// readable placeholder while loading or when the picture can't be shown.
+const LOADING = "Loading\u2026";
+const imageView = (resolve) =>
+  class ImageView {
+    constructor(node) {
+      this.dom = el("span", { className: "img" });
+      this.paint(node);
+    }
+    paint(node) {
+      const sameSrc = this.node && this.node.attrs.src === node.attrs.src;
+      this.node = node;
+      if (sameSrc && this.img) {
+        this.img.alt = node.attrs.alt;
+        this.img.title = node.attrs.title || "";
+        return;
+      }
+      const miss = (why) => {
+        this.img = null;
+        this.dom.className = why === LOADING ? "img miss wait" : "img miss";
+        this.dom.replaceChildren(
+          el("b", { textContent: node.attrs.alt || "Image" }),
+          el("span", { textContent: node.attrs.src || "no address yet" }),
+          ...(why ? [el("i", { textContent: why })] : []),
+        );
+      };
+      miss(LOADING);
+      resolve(node.attrs.src).then(
+        (result) => {
+          if (this.node.attrs.src !== node.attrs.src) return;
+          if (!result.url) return miss(result.why);
+          const img = el("img", { alt: this.node.attrs.alt, title: this.node.attrs.title || "" });
+          img.onload = () => {
+            this.dom.className = "img";
+            this.dom.replaceChildren(img);
+            this.img = img;
+          };
+          img.onerror = () => miss("This image could not be shown");
+          img.src = result.url;
+        },
+        () => miss("This image could not be loaded"),
+      );
+    }
+    update(node) {
+      if (node.type !== nodes.image) return false;
+      this.paint(node);
+      return true;
+    }
+    selectNode() {
+      this.dom.classList.add("on");
+    }
+    deselectNode() {
+      this.dom.classList.remove("on");
+    }
+    ignoreMutation() {
+      return true;
+    }
+  };
+
+const highlight = createHighlightPlugin({
+  parser: createParser({
+    highlight: (lang, code) => (lowlight.registered(lang) ? lowlight.highlight(lang, code) : { children: [] }),
+    highlightAuto: () => ({ children: [] }),
+  }),
+  nodeTypes: ["code_block"],
+  languageExtractor: (node) => node.attrs.lang.toLowerCase(),
+});
+
+// Backspace at the start of a block undoes its formatting before joining.
+const backspace = (state, dispatch) => {
+  const { $cursor } = state.selection;
+  if (!$cursor || $cursor.parentOffset) return false;
+  const type = $cursor.parent.type;
+  if (
+    type === nodes.heading ||
+    ((type === nodes.code_block || type === nodes.html_block || type === nodes.frontmatter) && !$cursor.parent.content.size)
+  ) {
+    if (type === nodes.frontmatter) {
+      if (dispatch) dispatch(state.tr.delete($cursor.before(), $cursor.after()));
+      return true;
+    }
+    return setBlockType(nodes.paragraph)(state, dispatch);
+  }
+  const item = ancestor(state, ["list_item"]);
+  if (item && $cursor.pos === item.start + 1) return liftItem(state, dispatch);
+  const quote = ancestor(state, ["blockquote"]);
+  return quote && $cursor.pos === quote.start + 1 ? lift(state, dispatch) : false;
+};
+
+export function createEditor(mount, { onChange, onSelect, resolveImage, style, shortcuts, openLink, copyText, plugins: first }) {
+  const plugins = [
+    ...first,
+    rules,
+    keymap(shortcuts),
+    keymap({
+      Enter: chainCommands(tableEnter, listEnter),
+      "Shift-Enter": chainCommands(exitCode, hardBreak),
+      "Mod-Enter": chainCommands(exitCode, hardBreak),
+      Tab: chainCommands(tableTab, codeTab, sinkItem, () => true),
+      "Shift-Tab": chainCommands(goToNextCell(-1), liftItem, () => true),
+      Backspace: backspace,
+    }),
+    keymap(baseKeymap),
+    history({ newGroupDelay: 600 }),
+    dropCursor({ color: "var(--accent)", width: 2 }),
+    gapCursor(),
+    tableEditing(),
+    tableShape,
+    search(),
+    held,
+    highlight,
+  ];
+  const ImageView = imageView(resolveImage);
+  const nodeViews = () => ({
+    list_item: (node, view, getPos) => new ListItemView(node, view, getPos),
+    code_block: (node, view, getPos) => new CodeBlockView(node, view, getPos, copyText),
+    image: (node) => new ImageView(node),
+  });
+  const makeState = (doc) => EditorState.create({ doc, plugins });
+
+  const view = new EditorView(mount, {
+    state: makeState(parseMarkdown("").doc),
+    attributes: {
+      class: "doc",
+      role: "textbox",
+      "aria-multiline": "true",
+      "aria-label": "Document",
+      spellcheck: "true",
+    },
+    nodeViews: nodeViews(),
+    clipboardTextSerializer: (slice) => sliceToMarkdown(slice.content, style()),
+    clipboardTextParser: (text, _$context, plain) => {
+      text = text.replace(/\r\n?/g, "\n");
+      if (plain || !looksLikeMarkdown(text)) {
+        const paras = text.split(/\n+/).map((line) => nodes.paragraph.create(null, line ? schema.text(line) : null));
+        return new Slice(
+          nodes.paragraph.create().content.append(nodes.doc.create(null, paras.length ? paras : [nodes.paragraph.create()]).content),
+          1,
+          1,
+        );
+      }
+      const blocks = [];
+      parsePasted(text).doc.forEach((node) =>
+        blocks.push(node.type === nodes.frontmatter ? nodes.code_block.create({ lang: "yaml" }, node.content) : node),
+      );
+      const content = nodes.doc.create(null, blocks).content;
+      return content.childCount && content.firstChild.type === nodes.paragraph && content.lastChild.type === nodes.paragraph
+        ? new Slice(content, 1, 1)
+        : new Slice(content, 0, 0);
+    },
+    handleDOMEvents: {
+      // ProseMirror swallows these three; they belong to the menu bar.
+      keydown: (_v, event) => event.metaKey && /^[biz]$/i.test(event.key),
+      beforeinput: (v, event) => {
+        if (event.inputType === "historyUndo") {
+          event.preventDefault();
+          undo(v.state, v.dispatch);
+          return true;
+        }
+        if (event.inputType === "historyRedo") {
+          event.preventDefault();
+          redo(v.state, v.dispatch);
+          return true;
+        }
+        return false;
+      },
+      // Links are edited with a click and followed with Command-click.
+      click: (_v, event) => {
+        const a = event.target.closest?.("a");
+        if (a) {
+          event.preventDefault();
+          if (event.metaKey || event.ctrlKey) openLink(a.dataset.href);
+        }
+        return false;
+      },
+    },
+    dispatchTransaction(tr) {
+      view.updateState(view.state.apply(tr));
+      if (tr.docChanged && !tr.getMeta("fromSource")) onChange();
+      onSelect(tr.docChanged);
+    },
+  });
+
+  return {
+    view,
+    // A fresh document with its own undo history.
+    load: (doc) => {
+      view.updateState(makeState(doc));
+      onSelect(true);
+    },
+    // A saved state (another tab).
+    show: (state) => {
+      view.updateState(state);
+      let hasImage = false;
+      state.doc.descendants((node) => {
+        if (node.type === nodes.image) hasImage = true;
+      });
+      if (hasImage) view.setProps({ nodeViews: nodeViews() });
+      onSelect(true);
+    },
+    // New content from the Markdown side, undoable on the canvas.
+    replace: (doc) =>
+      view.dispatch(view.state.tr.replaceWith(0, view.state.doc.content.size, doc.content).setMeta("fromSource", true)),
+    redraw: () => view.setProps({ nodeViews: nodeViews() }),
+    run: (command) => {
+      if (command !== undo && command !== redo) view.dispatch(closeHistory(view.state.tr));
+      const result = command(view.state, view.dispatch, view);
+      view.focus();
+      return result;
+    },
+    // Mark a range { from, to } until hold(null).
+    hold: (range) => {
+      if (range || held.getState(view.state) !== DecorationSet.empty) view.dispatch(view.state.tr.setMeta(held, range));
+    },
+    can: (command) => command(view.state),
+  };
+}
