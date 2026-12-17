@@ -43,7 +43,7 @@ Pilcrow checks spelling as you type. **Edit › Spelling and Grammar** has the r
 
 ### Files and outline
 
-Choose **File › Open Folder…** to keep a folder of notes in the sidebar. It shows the folders and files that matter for writing and leaves out the rest.
+Choose **File › Open Folder…** to keep a folder of notes in the sidebar. It shows the folders and files that matter for writing and leaves out the rest. **File › Close Folder**, or a right-click on the folder at the top of the sidebar, takes it away again.
 
 The **Outline** tab lists your headings and highlights where you are. Click one to go there.
 

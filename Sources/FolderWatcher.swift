@@ -40,8 +40,11 @@ final class FolderWatcher {
 
     func list(_ path: String) async throws -> [FileOps.Entry] {
         didList(path)
+        let from = root
         // Off the main thread: a network or iCloud folder can be slow.
         let entries = try await Task.detached { try FileOps.listDir(path) }.value
+        // The folder was closed or changed meanwhile: watch nothing of it.
+        guard root == from else { return entries }
         let folders = entries.filter(\.isFolder).map(\.path)
         search(folders.filter { searches[$0] == nil })
         // Most searches take no time, so wait a moment rather than show a

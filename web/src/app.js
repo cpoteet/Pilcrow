@@ -746,6 +746,10 @@ async function openFolder() {
   }
 }
 
+function closeFolder() {
+  if (files.root()) files.setRoot("");
+}
+
 function newTab() {
   flushEdits();
   if (!isDisposable(cur) || cur.sample) openInTab("");
@@ -2272,6 +2276,7 @@ const actions = {
   new: newTab,
   open: openDialog,
   openFolder,
+  closeFolder,
   save: () => save(),
   saveAs: () => save(true),
   exportPDF: () => exportAs("pdf"),
@@ -2470,6 +2475,7 @@ files = createFiles($("#files"), {
     if (await openPath(path)) tuckSidebar();
   },
   onChoose: openFolder,
+  onClose: closeFolder,
   menu: menuList,
   tip: attachSideTip,
 });

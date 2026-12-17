@@ -7,9 +7,10 @@ import { storage, fs } from "./native.js";
 import { basename, dirname, errCode, samePath, tilde } from "./paths.js";
 
 // onOpen(path): a file was clicked. currentPath(): the document on show.
-// onChoose(): pick another folder. menu(rect, items): a popover menu.
+// onChoose(): pick another folder. onClose(): stop showing it.
+// menu(rect, items): a popover menu.
 // tip(element, text): a tooltip beside it, unless text() is empty.
-export function createFiles(mount, { onOpen, currentPath, onChoose, menu, tip }) {
+export function createFiles(mount, { onOpen, currentPath, onChoose, onClose, menu, tip }) {
   const saved = storage.get("folder", {});
   let root = saved.root || "";
   const open = new Set(saved.open || []);
@@ -128,12 +129,24 @@ export function createFiles(mount, { onOpen, currentPath, onChoose, menu, tip })
     else {
       const name = h("b", { textContent: basename(root) || "/" });
       tip(name, () => tilde(root));
+      // The folder on show: another may be loading in its place.
+      const at = root;
       const tree = h("div", { className: "tree", aria: { label: basename(root) } }, ...entries.map(([e, d]) => row(e, d)));
       tree.setAttribute("role", "tree");
       mount.replaceChildren(
         h(
           "div",
-          { className: "folder" },
+          {
+            className: "folder",
+            oncontextmenu: (e) => {
+              e.preventDefault();
+              menu({ left: e.clientX, top: e.clientY, bottom: e.clientY }, [
+                ["Reveal in Finder", () => fs.reveal(at).catch(() => {})],
+                "-",
+                ["Close Folder", onClose],
+              ]);
+            },
+          },
           name,
           h("button", { type: "button", html: icons["folder-open"], title: "Choose another folder", aria: { label: "Choose another folder" }, onclick: onChoose }),
         ),

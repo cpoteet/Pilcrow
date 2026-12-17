@@ -237,9 +237,31 @@ final class EditorController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
             return !isDefault
         case #selector(copyErrors):
             return !["", "[]"].contains(store.value("errors") ?? "")
+        case #selector(menuAction):
+            switch item.representedObject as? String {
+            case "close":
+                // The tab bar only shows with two tabs or more.
+                item.title = savedTabCount() > 1 ? "Close Tab" : "Close"
+            case "closeFolder":
+                return !savedFolder().isEmpty
+            default:
+                break
+            }
+            return true
         default:
             return true
         }
+    }
+
+    // The page saves these as they change, so they are always current here.
+    private func savedTabCount() -> Int {
+        let tabs = store.value("tabs").flatMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) as? [String: Any] }
+        return (tabs?["ids"] as? [Any])?.count ?? 1
+    }
+
+    private func savedFolder() -> String {
+        let folder = store.value("folder").flatMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) as? [String: Any] }
+        return folder?["root"] as? String ?? ""
     }
 
     @objc func printDocument(_ sender: Any?) {

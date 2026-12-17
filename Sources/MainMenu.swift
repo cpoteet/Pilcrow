@@ -38,6 +38,7 @@ enum MainMenu {
         action(file, "New", "new", "n", target: target)
         action(file, "Open\u{2026}", "open", "o", target: target)
         action(file, "Open Folder\u{2026}", "openFolder", "o", [.command, .option], target: target)
+        action(file, "Close Folder", "closeFolder", "", target: target)
         let recent = file.addItem(withTitle: "Open Recent", action: nil, keyEquivalent: "")
         recent.submenu = recentMenu
         file.addItem(.separator())
