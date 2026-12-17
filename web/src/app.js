@@ -47,6 +47,7 @@ import {
   setImage,
 } from "./commands.js";
 import { textChange, clearSource, wrapSelection, setLinePrefix, insertBlockText, markdownTable, insertFootnoteText } from "./source-commands.js";
+import { sourceTyping } from "./typing.js";
 import { icons } from "./icons.js";
 import { $, h } from "./dom.js";
 import { storage, home, fs, dialogs, copyText, copyRich, openURL, fileURL, call } from "./native.js";
@@ -2026,6 +2027,7 @@ const sourceState = (text) =>
       markdownLanguage(),
       syntaxHighlighting(sourceHighlight),
       sourceSearch,
+      sourceTyping,
       sourceTheme,
       EditorView.contentAttributes.of({ "aria-label": "Markdown source", spellcheck: "true" }),
       keymap.of([

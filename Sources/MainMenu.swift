@@ -69,6 +69,22 @@ enum MainMenu {
         action(findMenu, "Find and Replace\u{2026}", "find", "f", target: target)
         action(findMenu, "Find Next", "findNext", "g", target: target)
         action(findMenu, "Find Previous", "findPrev", "g", [.command, .shift], target: target)
+        // The web view does these, says which are on, and remembers them.
+        let spelling = edit.addItem(withTitle: "Spelling and Grammar", action: nil, keyEquivalent: "")
+        let spellingMenu = NSMenu(title: "Spelling and Grammar")
+        spelling.submenu = spellingMenu
+        spellingMenu.addItem(withTitle: "Show Spelling and Grammar", action: #selector(NSText.showGuessPanel(_:)), keyEquivalent: ":")
+        spellingMenu.addItem(withTitle: "Check Document Now", action: #selector(NSText.checkSpelling(_:)), keyEquivalent: ";")
+        spellingMenu.addItem(.separator())
+        spellingMenu.addItem(withTitle: "Check Spelling While Typing", action: #selector(NSTextView.toggleContinuousSpellChecking(_:)), keyEquivalent: "")
+        spellingMenu.addItem(withTitle: "Check Grammar With Spelling", action: #selector(NSTextView.toggleGrammarChecking(_:)), keyEquivalent: "")
+        spellingMenu.addItem(withTitle: "Correct Spelling Automatically", action: #selector(NSTextView.toggleAutomaticSpellingCorrection(_:)), keyEquivalent: "")
+        let substitutions = edit.addItem(withTitle: "Substitutions", action: nil, keyEquivalent: "")
+        let substitutionsMenu = NSMenu(title: "Substitutions")
+        substitutions.submenu = substitutionsMenu
+        substitutionsMenu.addItem(withTitle: "Smart Quotes", action: #selector(NSTextView.toggleAutomaticQuoteSubstitution(_:)), keyEquivalent: "")
+        substitutionsMenu.addItem(withTitle: "Smart Dashes", action: #selector(NSTextView.toggleAutomaticDashSubstitution(_:)), keyEquivalent: "")
+        substitutionsMenu.addItem(withTitle: "Text Replacement", action: #selector(NSTextView.toggleAutomaticTextReplacement(_:)), keyEquivalent: "")
 
         // Format
         let format = submenu(main, "Format")

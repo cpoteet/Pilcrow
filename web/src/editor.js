@@ -1,7 +1,7 @@
 // The canvas: a ProseMirror editor over the Markdown document.
 import { EditorState, Plugin, TextSelection } from "prosemirror-state";
 import { EditorView, Decoration, DecorationSet } from "prosemirror-view";
-import { Slice } from "prosemirror-model";
+import { Slice, DOMSerializer } from "prosemirror-model";
 import { keymap } from "prosemirror-keymap";
 import { baseKeymap, chainCommands, exitCode, setBlockType, lift } from "prosemirror-commands";
 import { history, undo, redo, closeHistory } from "prosemirror-history";
@@ -15,6 +15,7 @@ import { createParser } from "prosemirror-highlight/lowlight";
 import { createLowlight, common } from "lowlight";
 import { schema, nodes, marks } from "./schema.js";
 import { parseMarkdown, parsePasted, sliceToMarkdown, looksLikeMarkdown } from "./markdown.js";
+import { refuseInCode } from "./typing.js";
 import {
   ancestor,
   liftItem,
@@ -194,7 +195,7 @@ class CodeBlockView {
         () => (this.copy.textContent = "Not allowed"),
       );
     this.head = el("div", { className: "codehead", contentEditable: "false" }, this.lang, this.copy);
-    this.contentDOM = el("code");
+    this.contentDOM = el("code", { spellcheck: false });
     this.dom = el("div", { className: "code" }, this.head, el("pre", {}, this.contentDOM));
   }
   update(node) {
@@ -270,6 +271,13 @@ const imageView = (resolve) =>
     }
   };
 
+// Drawn as the schema says, but not checked for spelling.
+const uncheckedView = (node) => {
+  const { dom, contentDOM } = DOMSerializer.renderSpec(document, node.type.spec.toDOM(node));
+  contentDOM.spellcheck = false;
+  return { dom, contentDOM };
+};
+
 const highlight = createHighlightPlugin({
   parser: createParser({
     highlight: (lang, code) => (lowlight.registered(lang) ? lowlight.highlight(lang, code) : { children: [] }),
@@ -328,6 +336,8 @@ export function createEditor(mount, { onChange, onSelect, resolveImage, style, s
     list_item: (node, view, getPos) => new ListItemView(node, view, getPos),
     code_block: (node, view, getPos) => new CodeBlockView(node, view, getPos, copyText),
     image: (node) => new ImageView(node),
+    html_block: uncheckedView,
+    frontmatter: uncheckedView,
   });
   const makeState = (doc) => EditorState.create({ doc, plugins });
 
@@ -341,6 +351,7 @@ export function createEditor(mount, { onChange, onSelect, resolveImage, style, s
       spellcheck: "true",
     },
     nodeViews: nodeViews(),
+    markViews: { code: uncheckedView },
     clipboardTextSerializer: (slice) => sliceToMarkdown(slice.content, style()),
     clipboardTextParser: (text, _$context, plain) => {
       text = text.replace(/\r\n?/g, "\n");
@@ -365,6 +376,7 @@ export function createEditor(mount, { onChange, onSelect, resolveImage, style, s
       // ProseMirror swallows these three; they belong to the menu bar.
       keydown: (_v, event) => event.metaKey && /^[biz]$/i.test(event.key),
       beforeinput: (v, event) => {
+        if (refuseInCode(v, event)) return true;
         if (event.inputType === "historyUndo") {
           event.preventDefault();
           undo(v.state, v.dispatch);

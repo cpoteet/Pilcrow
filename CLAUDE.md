@@ -29,6 +29,7 @@ README.md is the user guide. Everything about the code is here.
   - `files.js`: the Files tab. `find.js`: find and replace, for both views.
   - `slash.js`: the menu that typing "/" opens. `clear.js`: Clear Formatting,
     one set of rules for both views.
+  - `typing.js`: keeps smart quotes, replacements and spell checking out of code.
   - `export.js`, `export.css`: exported HTML and rich text.
   - `native.js`: the page's side of the bridge, and saved state.
 - `Resources/web/` is what ships: `index.html` (markup and styles), fonts, and
@@ -96,6 +97,11 @@ notarization, stapling, and a Gatekeeper check of the unpacked zip.
   the page sees the key first and the menu never would. `notInMenu` in `app.js`
   keeps CodeMirror's own bindings out of the way. Control-Tab is the exception,
   since WebKit doesn't pass it on.
+- Smart quotes, dashes, text replacement and correction are WebKit's, for prose
+  on the canvas only. `typing.js` refuses them in code, and everywhere in the
+  Markdown view, where they broke tables and front matter. `spellcheck="false"`
+  doesn't stop them. The Edit menu's items go straight to the web view, which
+  keeps the choices in the app's preferences.
 - AppKit calls a print operation's `didRun` off the main thread, so that callback
   must be `nonisolated` or the app crashes.
 - The title bar is transparent; the page draws the bar. The traffic lights are

@@ -22,6 +22,8 @@ final class EditorController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
     private var lightsNeedPlacing = false
 
     override init() {
+        // WebKit's own setting, which is off until someone turns it on.
+        UserDefaults.standard.register(defaults: ["WebContinuousSpellCheckingEnabled": true])
         let config = WKWebViewConfiguration()
         config.setURLSchemeHandler(SchemeHandler(), forURLScheme: SchemeHandler.scheme)
         config.websiteDataStore = .nonPersistent()
