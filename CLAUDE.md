@@ -53,7 +53,9 @@ README.md is the user guide. Everything about the code is here.
   closes a copy that is running from there. `PILCROW_BUILD_ONLY=1` skips the
   launch, `PILCROW_DEBUG=1` makes the page inspectable in Safari's Develop menu,
   `PILCROW_APP=/path/Pilcrow.app` builds somewhere else.
-- `./install.sh` builds and copies it to /Applications.
+- `./install.sh` builds and copies it to /Applications. That is the copy the owner
+  uses, so only run it when they say to. Builds for them to try stay in `dist/`.
+  Your own tests run in a separate copy: see Testing in the app.
 - `./test.sh` runs the Swift checks, a full compile, and `npm test` in `web/`
   when its node_modules exist.
 - After editing `web/src/`, run `web/build.sh` (Node 20 or later) and commit the
