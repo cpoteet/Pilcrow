@@ -31,6 +31,14 @@ The toolbar has headings, lists, links, tables, code and the rest. Rest the poin
 
 You can also type `/` on an empty line, or after a space, and pick what you want from the menu. Keep typing to narrow it down, as in `/table` or `/todo`. If you already know Markdown, just type it: `## ` starts a heading, and `**bold**` turns bold.
 
+### The page
+
+Pinch on the trackpad to zoom in or out. **Aa** at the bottom of the window sets the typeface and how wide the lines are. Click the word count for characters, sentences, and reading and speaking time.
+
+### Spelling
+
+Pilcrow checks spelling as you type. **Edit › Spelling and Grammar** has the rest, and **Edit › Substitutions** turns smart quotes and dashes on or off. They never change code or anything you type in the Markdown view.
+
 ### Files and outline
 
 Choose **File › Open Folder…** to keep a folder of notes in the sidebar. It shows the folders and files that matter for writing and leaves out the rest.
@@ -53,9 +61,13 @@ The **Export** button makes a PDF, or a web page with your pictures built in. **
 
 ### Your files stay yours
 
-- Opening a file never reformats it. When you save, only the parts you edited are rewritten, in the style the file already uses.
-- You can quit at any time without being asked to save. Your tabs, including ones you never saved, are there when you come back.
+- Opening a file never reformats it. When you save, only the parts you edited are rewritten, in the style the file already uses. Line endings stay as they were, and UTF-16 files stay UTF-16.
+- You can quit at any time without being asked to save. Your tabs, including ones you never saved, are there when you come back. If they can't be backed up, for example because the disk is full, Pilcrow tells you and asks before it quits.
 - If another app changes a file you have open, Pilcrow picks up the change. If you have edits of your own, it asks before saving over it.
+
+### Updates
+
+When there is a new version, a notice at the bottom of the window links to it. Close it and it stays away until the next one. To find out, Pilcrow asks GitHub for the latest release, and sends nothing about you or your documents.
 
 ## Keyboard shortcuts
 

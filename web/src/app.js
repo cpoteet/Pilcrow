@@ -1222,7 +1222,7 @@ function buildToolbar() {
           const button = (toolButtons[name] = h("button", { type: "button", id: "t-" + name, aria: { label: c.name } }));
           if (level) {
             button.className = "h";
-            button.append("H", h("small", { textContent: level[1] }));
+            button.append("H" + level[1]);
           } else {
             if (c.icon) button.innerHTML = icons[c.icon];
             if (c.label) button.append(h("span", { className: c.icon ? "lbl" : "", textContent: c.label }));
@@ -2298,7 +2298,7 @@ slash = createSlash({
     name,
     aliases,
     label: name === "text" ? "Text" : COMMANDS[name].name,
-    icon: icons[COMMANDS[name].icon] || (name === "text" ? "T" : `H<small>${name[1]}</small>`),
+    icon: icons[COMMANDS[name].icon] || (name === "text" ? "T" : `H${name[1]}`),
     hint: name === "text" ? "" : COMMANDS[name].md,
   })),
   command: (name) => COMMANDS[name].cv,
