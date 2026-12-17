@@ -27,7 +27,7 @@ button:disabled{opacity:.35}:focus-visible{outline:2px solid var(--accent);outli
 @media print{
   :root{--zoom:1!important}
   html,body{display:block!important;height:auto!important;overflow:visible!important;background:#fff!important;color:#000;color-scheme:light!important}
-  body>header,#tabs,#tools,#problem,#side,#src,#foot,#tip,#toast,#find,#drop,.bub,.menu,.codehead button{display:none!important}
+  body>header,#tabs,#tools,#problem,#side,#src,#foot,#tip,#toast,#find,#drop,.bub,.menu,.ref,.codehead button{display:none!important}
   #main,#desk{display:block!important;overflow:visible!important;height:auto!important;container-type:normal!important}
   #sheet{width:auto!important;margin:0!important;box-shadow:none!important;min-height:0!important;display:block!important}
   .doc{padding:0!important}
@@ -160,6 +160,11 @@ button:disabled{opacity:.35}:focus-visible{outline:2px solid var(--accent);outli
 #toast{position:fixed;bottom:48px;left:50%;transform:translateX(-50%);z-index:70;display:flex;align-items:center;gap:12px;width:max-content;max-width:min(560px,100vw - 32px);min-height:42px;padding:6px 16px;background:var(--ink);color:var(--page);border-radius:11px;font-size:14px;line-height:20px;box-shadow:0 10px 30px #0005}
 #toast span{text-wrap:balance;overflow-wrap:anywhere}#toast button{flex:none;height:30px;margin-right:-10px;padding:0 11px;border-radius:7px;background:color-mix(in srgb,var(--page) 16%,transparent);font-size:13px;font-weight:600;white-space:nowrap}#toast button:hover{background:color-mix(in srgb,var(--page) 26%,transparent)}
 dialog{border:1px solid var(--line);border-radius:14px;background:var(--page);color:var(--ink);padding:20px 22px;max-width:430px;width:calc(100% - 32px);box-shadow:0 30px 80px -20px #0009}dialog::backdrop{background:#0d0a1166}dialog h2{margin:0 0 8px;font-size:17px;overflow-wrap:anywhere}dialog p{margin:0 0 12px;color:var(--soft);line-height:1.5;overflow-wrap:anywhere}dialog .row{margin-top:18px}
+.ref{width:min(880px,calc(100vw - 48px));max-width:none;max-height:calc(100vh - 48px);padding:0;overflow:auto;outline:0}.ref>div{padding:16px 22px 14px}.ref header{display:flex;align-items:center;margin:0 -6px 10px 0}.ref h2{flex:1;margin:0}.ref .x{width:28px;height:28px}
+.ref .cols{display:grid;grid-template-columns:1.55fr 1fr;gap:0 34px}@media(max-width:760px){.ref .cols{grid-template-columns:1fr}.ref .cols>div+div{margin-top:12px}}
+.ref h3{margin:12px 0 3px;font-size:12px;font-weight:600;color:var(--soft)}.ref h3:first-child{margin-top:0}.ref dl,.ref dd{margin:0}
+.ref dl>div{display:grid;grid-template-columns:1fr auto;align-items:center;gap:8px;height:25px;font-size:13px;white-space:nowrap;border-top:1px solid color-mix(in srgb,var(--line) 45%,transparent)}.ref dl>div:first-child{border-top:0}.ref .write dl>div{grid-template-columns:1fr 190px 48px}.ref dd:last-child{text-align:right}
+.ref code{font:12px var(--mono);font-variant-ligatures:none;background:var(--wash);border-radius:4px;padding:2px 6px;white-space:pre}.ref kbd{font:inherit;color:var(--soft)}.ref p{margin:12px 0 0;padding-top:10px;border-top:1px solid var(--line);font-size:13px}.ref p kbd{color:var(--ink)}
 #drop{position:absolute;inset:12px;z-index:25;border:3px dashed var(--accent);border-radius:14px;background:color-mix(in srgb,var(--accentwash) 88%,transparent);display:grid;place-items:center;font-size:20px;font-weight:600;color:var(--accent);pointer-events:none}
 </style>
 <footer id="foot"><div id="where" aria-live="off"></div><div id="update" role="status" hidden></div><button type="button" id="words" aria-expanded="false"></button><div class="controls"><button type="button" id="linked" aria-pressed="true" title="When on, the canvas and the Markdown scroll together" hidden>Scroll together</button><button type="button" id="zoom" hidden></button><button type="button" id="font" aria-haspopup="menu" aria-label="Typeface and line width">Aa</button><button type="button" id="smaller" aria-label="Smaller text">A−</button><button type="button" id="bigger" aria-label="Larger text">A+</button></div></footer>

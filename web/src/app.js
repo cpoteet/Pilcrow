@@ -41,15 +41,19 @@ import { decode, encode } from "./encoding.js";
 import { createFiles } from "./files.js";
 import { createSlash } from "./slash.js";
 import { createFind } from "./find.js";
+import { createReference } from "./reference.js";
 import { safeLink, toPage, toRichText } from "./export.js";
 import SAMPLE from "./sample.md";
 
 // ---------------------------------------------------------------- helpers
 
+// In the order the menu bar has them.
+const MODIFIERS = ["Ctrl", "Alt", "Shift", "Mod"];
 const keyLabel = (keys) =>
   keys
     .split("-")
-    .map((k) => ({ Mod: "\u2318", Ctrl: "\u2303", Shift: "\u21E7", Alt: "\u2325", Enter: "\u21A9" })[k] || k.toUpperCase())
+    .sort((a, b) => ((MODIFIERS.indexOf(a) + 1 || 9) - (MODIFIERS.indexOf(b) + 1 || 9)))
+    .map((k) => ({ Mod: "\u2318", Ctrl: "\u2303", Shift: "\u21E7", Alt: "\u2325", Enter: "\u21A9" })[k] || (k.length > 1 ? k : k.toUpperCase()))
     .join("");
 
 // ---------------------------------------------------------------- state
@@ -1415,8 +1419,8 @@ document.addEventListener(
 addEventListener(
   "keydown",
   (e) => {
-    // The slash menu sees to its own Escape.
-    if (e.key === "Escape" && slash.isOpen()) return;
+    // The slash menu and the quick reference see to their own Escape.
+    if (e.key === "Escape" && (slash.isOpen() || reference.isOpen())) return;
     if (e.key === "Escape" && openMenu) {
       e.preventDefault();
       closeMenu();
@@ -2128,7 +2132,7 @@ const menuKeys = new Set([
   ...Object.values(COMMANDS)
     .filter((c) => c.keys)
     .map((c) => c.keys.replace(/-([A-Z])$/, (_, k) => "-" + k.toLowerCase())),
-  ...["Mod-[", "Mod-]", "Mod-g"],
+  ...["Mod-[", "Mod-]", "Mod-g", "Mod-/"],
 ]);
 // CodeMirror, and its view: null until the Markdown side is first on show.
 let cm = null;
@@ -2226,6 +2230,7 @@ const actions = {
     openInTab(SAMPLE, { name: "A tour of Pilcrow", sample: true });
     focusEditor();
   },
+  reference: () => reference.open(),
   copyErrors,
   clearRecents: () => {
     storage.set("recents", []);
@@ -2263,6 +2268,8 @@ function toggleLinked() {
 function updateMenu() {
   call("setRecents", { paths: recents(), labels: recents().map(tilde) }).catch(() => {});
 }
+
+const reference = createReference({ commands: COMMANDS, keyLabel });
 
 function buildActions() {
   const button = h(
@@ -2492,6 +2499,7 @@ $("#bigger").onclick = actions.bigger;
 addEventListener("keydown", (e) => {
   if (e.ctrlKey && e.key === "Tab") {
     e.preventDefault();
+    reference.close();
     cycleTab(e.shiftKey ? -1 : 1);
   }
 });
@@ -2577,8 +2585,14 @@ checkDisk();
 
 // What the Swift side calls.
 window.pilcrow = {
-  run: (name) => actions[name]?.(),
+  run: (name) => {
+    // A shortcut tried out while the reference is up goes to the document.
+    const shown = reference.isOpen();
+    reference.close();
+    if (!shown || name !== "reference") actions[name]?.();
+  },
   open: async (paths) => {
+    reference.close();
     for (const p of paths) await openPath(p);
   },
   // Before quitting, first: let saves and renames finish.

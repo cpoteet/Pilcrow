@@ -4,7 +4,7 @@ This page is a sample document. Everything on it is live, so click in and change
 
 ## Format from the toolbar
 
-Select some words and make them **bold**, *italic*, ~~struck out~~ or `code`. Add a [link](https://commonmark.org/help/) or a footnote[^1]. Rest the pointer on any button to see the Markdown it writes and its keyboard shortcut. Or type **/** on an empty line and pick a block from the list.
+Select some words and make them **bold**, *italic*, ~~struck out~~ or `code`. Add a [link](https://commonmark.org/help/) or a footnote[^1]. Rest the pointer on any button to see the Markdown it writes and its keyboard shortcut. Or type **/** on an empty line and pick a block from the list. Press **⌘/** for all of them at once.
 
 > The bar at the bottom names whatever your cursor is in, and the Markdown behind it.
 

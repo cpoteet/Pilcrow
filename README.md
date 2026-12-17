@@ -71,6 +71,8 @@ When there is a new version, a notice at the bottom of the window links to it. C
 
 ## Keyboard shortcuts
 
+Press ⌘/ in Pilcrow for all of them, next to the Markdown for each kind of formatting.
+
 | To do this                         | Press               |
 | ---------------------------------- | ------------------- |
 | New, open, save                    | ⌘N, ⌘O, ⌘S          |

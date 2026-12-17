@@ -151,6 +151,7 @@ enum MainMenu {
 
         // Help
         let help = submenu(main, "Help")
+        action(help, "Quick Reference", "reference", "/", target: target)
         action(help, "A Tour of Pilcrow", "tour", "", target: target)
         let errors = help.addItem(withTitle: "Copy Error Details", action: #selector(EditorController.copyErrors(_:)), keyEquivalent: "")
         errors.target = target
