@@ -105,6 +105,8 @@ final class EditorController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
         window.makeFirstResponder(webView)
         call("focus")
         if store.problem != nil { reportBackups() }
+        if let update { report(update) }
+        checkForUpdate()
         onReady?()
     }
 
@@ -132,8 +134,31 @@ final class EditorController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
 
     func run(_ action: String) { call("run", JS.string(action)) }
     func open(paths: [String]) { call("open", JS.array(paths)) }
-    func activated() { call("activated") }
+    func activated() {
+        call("activated")
+        checkForUpdate()
+    }
     private func reportBackups() { call("backups", store.problem.map(JS.string) ?? "null") }
+
+    private var update: UpdateChecker.Release?
+    private var nextCheck = Date.distantPast
+
+    // On opening and then once a day, or an hour after it didn't work.
+    private func checkForUpdate() {
+        guard isReady, Date() >= nextCheck else { return }
+        nextCheck = Date().addingTimeInterval(24 * 60 * 60)
+        Task {
+            do {
+                guard let found = try await UpdateChecker.check() else { return }
+                update = found
+                report(found)
+            } catch {
+                nextCheck = Date().addingTimeInterval(60 * 60)
+            }
+        }
+    }
+
+    private func report(_ update: UpdateChecker.Release) { call("update", JS.array([update.version, update.page])) }
 
     // Settle the page's edits, then write every backup to disk. The page hands
     // over what it hasn't heard back about: those messages may still be on their

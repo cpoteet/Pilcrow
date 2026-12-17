@@ -14,6 +14,9 @@ README.md is the user guide. Everything about the code is here.
   - `FileOps.swift`: reading, saving, renaming and listing files.
   - `FolderWatcher.swift`: the sidebar's folder. Lists it, hides folders
     without Markdown, and reports changes from FSEvents.
+  - `UpdateChecker.swift`: asks GitHub if there is a newer release, on opening and
+    once a day while open. The page shows it in the status bar until that version
+    is dismissed.
   - `StateStore.swift`: preferences, recent files and tab backups.
   - `SchemeHandler.swift`: serves the page at `pilcrow://app/` and pictures on
     disk at `pilcrow://file/`.

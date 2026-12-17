@@ -164,6 +164,16 @@ try! files.createSymbolicLink(atPath: project + "/links/docs", withDestinationPa
 check(FileOps.holdsMarkdown(project + "/links"), "Markdown is found through a link")
 check(FileOps.holdsMarkdown(project + "/site", limit: 1), "a tree too big to search is kept")
 
+// Versions are compared number by number, and only this repository's releases count.
+check(UpdateChecker.isNewer("1.10.0", than: "1.9.9") && UpdateChecker.isNewer("1.0.1", than: "1.0") && UpdateChecker.isNewer("2", than: "1.9"), "newer versions")
+check(!UpdateChecker.isNewer("1.0.0", than: "1.0") && !UpdateChecker.isNewer("1.0.0", than: "1.0.1") && !UpdateChecker.isNewer("1.1.0-beta", than: "1.0.0"), "versions that aren't newer")
+let releases = "https://github.com/cpoteet/Pilcrow/releases/tag/v1.1.0"
+func release(_ page: String) -> Data { Data(#"{"tag_name":"v1.1.0","html_url":"\#(page)"}"#.utf8) }
+check(UpdateChecker.release(in: release(releases), newerThan: "1.0.0") == .init(version: "1.1.0", page: releases), "a newer release is found")
+check(UpdateChecker.release(in: release(releases), newerThan: "1.1.0") == nil, "the same release isn't")
+check(UpdateChecker.release(in: release("https://example.com/v1.1.0"), newerThan: "1.0.0") == nil, "a page elsewhere isn't linked to")
+check(UpdateChecker.release(in: Data("<html>".utf8), newerThan: "1.0.0") == nil, "an answer that isn't JSON is nothing")
+
 // Backups that can't be written are reported, kept track of and tried again.
 @MainActor
 func checkBackups() {

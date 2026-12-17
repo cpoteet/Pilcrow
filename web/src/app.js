@@ -582,6 +582,21 @@ function toast(message, action, onAction, sticky) {
   if (!sticky) toastTimer = setTimeout(() => (el.hidden = true), action ? 8000 : 3500);
 }
 
+// A newer version, in the status bar until it is dismissed.
+function showUpdate([version, page]) {
+  if (storage.get("dismissedUpdate", "") === version) return;
+  const bar = $("#update");
+  const close = h("button", { type: "button", className: "x", html: icons.x, aria: { label: "Dismiss" } });
+  close.onclick = () => {
+    storage.set("dismissedUpdate", version);
+    bar.hidden = true;
+  };
+  const open = h("button", { type: "button", html: icons["circle-arrow-up"] }, h("span", {}, h("i", {}, "Pilcrow "), `${version} is available`));
+  open.onclick = () => openURL(page);
+  bar.replaceChildren(open, close);
+  bar.hidden = false;
+}
+
 // Why tabs can't be backed up, for as long as they can't. null when they can.
 function showBackupProblem(message) {
   const bar = $("#problem");
@@ -2524,6 +2539,7 @@ window.pilcrow = {
   },
   // Backups stopped working, or work again (null).
   backups: showBackupProblem,
+  update: showUpdate,
   // The window came forward: look for changes made by other apps.
   activated: () => checkDisk(),
   // The window is up: put the cursor in the document.
