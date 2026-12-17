@@ -160,7 +160,8 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply {
             MainMenu.setViewState(
                 view: args["view"] as? String ?? "canvas",
                 sidebar: args["sidebar"] as? Bool ?? false,
-                outline: args["outline"] as? Bool ?? false
+                outline: args["outline"] as? Bool ?? false,
+                width: args["width"] as? String ?? "medium"
             )
             return nil
 

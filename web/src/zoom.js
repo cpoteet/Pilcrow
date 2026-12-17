@@ -12,8 +12,10 @@ export function createZoom({ desk, sheet, apply, onStart, onChange }) {
   const top = () => desk.getBoundingClientRect().top;
   const blocks = () => sheet.querySelector(".doc").children;
 
-  // The block at a height in the window, and how far down it that is.
-  function place(y = top()) {
+  // The block at a height in the window, and how far down it that is. Null at the
+  // very top of the page, unless a height is given.
+  function place(y = desk.scrollTop ? top() : null) {
+    if (y === null) return null;
     const all = blocks();
     let low = 0;
     let high = all.length - 1;
@@ -23,12 +25,12 @@ export function createZoom({ desk, sheet, apply, onStart, onChange }) {
       else low = mid + 1;
     }
     const r = all[low].getBoundingClientRect();
-    return { zoom, block: low, part: r.height ? (y - r.top) / r.height : 0 };
+    return { block: low, part: r.height ? (y - r.top) / r.height : 0 };
   }
 
-  function scrollTo({ block, part }, y = top()) {
-    const r = blocks()[block]?.getBoundingClientRect();
-    if (r) desk.scrollTop += r.top + part * r.height - y;
+  function scrollTo(at, y = top()) {
+    const r = at && blocks()[at.block]?.getBoundingClientRect();
+    desk.scrollTop = r ? desk.scrollTop + r.top + at.part * r.height - y : 0;
   }
 
   // Keep what is at x, y in the window where it is.

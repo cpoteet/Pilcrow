@@ -73,15 +73,17 @@ const keyLabel = (keys) =>
 // ---------------------------------------------------------------- state
 
 const FONTS = { sans: ["Sans", "var(--ui)"], serif: ["Serif", "var(--serif)"], mono: ["Mono", "var(--mono)"] };
+const WIDTHS = { narrow: "Narrow", medium: "Medium", wide: "Wide" };
 
 // side: which of the sidebar's tabs shows, "files" or "outline".
-const prefs = { view: "canvas", sidebar: innerWidth > 700, side: "outline", linked: true, size: 17, zoom: 1, font: "sans" };
+const prefs = { view: "canvas", sidebar: innerWidth > 700, side: "outline", linked: true, size: 17, zoom: 1, font: "sans", width: "medium" };
 {
   // The sidebar used to be the outline alone.
   const { outline, ...saved } = storage.get("prefs", {});
   Object.assign(prefs, outline == null ? {} : { sidebar: outline }, saved);
 }
 if (!FONTS[prefs.font]) prefs.font = "sans";
+if (!WIDTHS[prefs.width]) prefs.width = "medium";
 const savePrefs = () => storage.set("prefs", prefs);
 
 const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
@@ -89,8 +91,8 @@ const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2
 // A tab. text is the Markdown now, saved what is on disk, and fmt how it is
 // written there (see encoding.js). gen is the parse
 // that serializeDoc reuses. pm/cms hold the editors' states while the tab is
-// in the background; top/left/ctop its scroll positions, and place what was
-// at the top, for when the zoom changes meanwhile. sel is the selection on
+// in the background; place is what was at the top of the canvas, left how far
+// it was scrolled sideways at which zoom, and ctop the other side's position. sel is the selection on
 // each side when it was last backed up.
 const makeTab = (text = "", props = {}) => ({
   id: newId(),
@@ -106,10 +108,10 @@ const makeTab = (text = "", props = {}) => ({
   cmStale: false,
   pm: null,
   cms: null,
-  top: 0,
   left: 0,
   ctop: 0,
   place: null,
+  zoom: 1,
   sel: null,
   ...props,
 });
@@ -310,7 +312,7 @@ function resetTab(text, { tree, ...props } = {}) {
   canvasTimer = sourceTimer = 0;
   Object.assign(
     cur,
-    { text, saved: text, name: "Untitled", path: null, fmt: {}, mtime: 0, sample: false, cmStale: false, top: 0, left: 0, ctop: 0, sel: null },
+    { text, saved: text, name: "Untitled", path: null, fmt: {}, mtime: 0, sample: false, cmStale: false, left: 0, place: null, ctop: 0, sel: null },
     props,
   );
   imageCache.clear();
@@ -344,9 +346,9 @@ function stashTab() {
   Object.assign(cur, {
     pm: canvas.view.state,
     cms: source.state,
-    top: $("#desk").scrollTop,
     left: $("#desk").scrollLeft,
     place: zoom.place(),
+    zoom: prefs.zoom,
     ctop: source.scrollDOM.scrollTop,
   });
 }
@@ -369,8 +371,8 @@ function switchTab(tab, skipStash) {
   tab.pm = tab.cms = null;
   if (prefs.view !== "canvas") syncSource();
   const scroll = () => {
-    $("#desk").scrollTo(tab.left * (tab.place ? prefs.zoom / tab.place.zoom : 1), tab.top);
-    if (tab.place && tab.place.zoom !== prefs.zoom) zoom.scrollTo(tab.place);
+    zoom.scrollTo(tab.place);
+    $("#desk").scrollLeft = (tab.left * prefs.zoom) / tab.zoom;
   };
   scroll();
   requestAnimationFrame(() => {
@@ -2037,9 +2039,9 @@ function paintPrefs() {
   document.documentElement.dataset.font = prefs.font;
   $("#linked").hidden = prefs.view !== "split";
   $("#linked").setAttribute("aria-pressed", prefs.linked);
-  $("#font").textContent = FONTS[prefs.font][0];
+  document.documentElement.dataset.width = prefs.width;
   document.querySelectorAll("[data-view]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.view === prefs.view));
-  call("viewState", { view: prefs.view, sidebar: prefs.sidebar, outline: outlineShown() }).catch(() => {});
+  call("viewState", { view: prefs.view, sidebar: prefs.sidebar, outline: outlineShown(), width: prefs.width }).catch(() => {});
   paintToolbar();
   paintBubble();
   source.requestMeasure();
@@ -2142,6 +2144,9 @@ const actions = {
     setSize(17);
     zoom.set(1);
   },
+  narrow: () => restyle({ width: "narrow" }),
+  medium: () => restyle({ width: "medium" }),
+  wide: () => restyle({ width: "wide" }),
   makeDefault,
   tour: () => {
     flushEdits();
@@ -2157,11 +2162,16 @@ const actions = {
 // Every formatting command is also reachable from the menu bar.
 for (const name of Object.keys(COMMANDS)) actions[name] ||= () => runCommand(name);
 
-function setSize(size) {
-  prefs.size = Math.max(13, Math.min(26, size));
+// Change how the page is set, staying at the same place in it.
+function restyle(changes) {
+  const place = zoom.place();
+  Object.assign(prefs, changes);
   savePrefs();
   applyPrefs();
+  zoom.scrollTo(place);
 }
+
+const setSize = (size) => restyle({ size: Math.max(13, Math.min(26, size)) });
 
 // How large the canvas is, in the status bar when it isn't 100%.
 function paintZoom(value) {
@@ -2394,22 +2404,20 @@ $("#title").onkeydown = (e) => {
   }
 };
 $("#font").onclick = () => {
-  const menu = menuList(
-    $("#font"),
-    Object.entries(FONTS).map(([key, [label]]) => [
-      label,
-      () => {
-        prefs.font = key;
-        savePrefs();
-        applyPrefs();
-      },
-      key === prefs.font ? "\u2713" : "",
-    ]),
-  );
-  [...menu.children].forEach((b, i) => (b.style.fontFamily = Object.values(FONTS)[i][1]));
+  const tick = (on) => (on ? "\u2713" : "");
+  const fonts = Object.entries(FONTS).map(([key, [label]]) => [
+    label,
+    () => restyle({ font: key }),
+    tick(key === prefs.font),
+  ]);
+  const widths = Object.entries(WIDTHS).map(([key, label]) => [label, actions[key], tick(key === prefs.width)]);
+  const menu = menuList($("#font"), ["Typeface", ...fonts, "-", "Line width", ...widths]);
+  Object.values(FONTS).forEach(([, family], i) => (menu.children[i + 1].style.fontFamily = family));
 };
 $("#zoom").onclick = () => zoom.set(1);
-attachTextTip($("#zoom"), () => "Back to 100%", (r, tip) => [(r.left + r.right - tip.offsetWidth) / 2, r.top - tip.offsetHeight - 8], 280);
+const aboveBar = (r, tip) => [(r.left + r.right - tip.offsetWidth) / 2, r.top - tip.offsetHeight - 8];
+attachTextTip($("#zoom"), () => "Back to 100%", aboveBar, 280);
+attachTextTip($("#font"), () => !openMenu && "Typeface and line width", aboveBar, 280);
 $("#smaller").onclick = actions.smaller;
 $("#bigger").onclick = actions.bigger;
 

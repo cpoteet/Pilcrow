@@ -10,7 +10,8 @@
 :root{color-scheme:light dark;
 --desk:light-dark(#e4dfe7,#141117);--bar:light-dark(#fbfafc,#221e27);--page:light-dark(#fff,#1d1922);--ink:light-dark(#1d1723,#ece7f0);--soft:light-dark(#655c6e,#a79eb1);--line:light-dark(#d8d1dd,#39323f);--wash:light-dark(#f1edf4,#2b2531);--hover:light-dark(#e9e3ed,#352e3c);
 --accent:light-dark(#2843c6,#9fb0ff);--accentwash:light-dark(#e2e7fd,#2c3560);--onaccent:light-dark(#fff,#10142b);--red:light-dark(#c3261c,#ff7a6b);--match:light-dark(#ffe58a,#6b5410);--matchon:light-dark(#ffb636,#a87511);
---ui:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,sans-serif;--read:var(--ui);--serif:Literata,Charter,Georgia,serif;--mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,monospace;--size:17px;--zoom:1;--px:calc(1px*var(--zoom))}
+--ui:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,sans-serif;--read:var(--ui);--serif:Literata,Charter,Georgia,serif;--mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,monospace;--size:17px;--width:860px;--zoom:1;--px:calc(1px*var(--zoom))}
+:root[data-width=narrow]{--width:700px}:root[data-width=wide]{--width:1120px}
 :root[data-font=serif]{--read:var(--serif)}:root[data-font=mono]{--read:var(--mono)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}html,body{height:100%;margin:0}
@@ -93,7 +94,7 @@ button:disabled{opacity:.35}:focus-visible{outline:2px solid var(--accent);outli
 #side button:focus-visible{outline-offset:-2px}
 .folder{display:flex;align-items:center;gap:6px;margin:0 0 6px 8px}.folder b{flex:1;font-size:13px;font-weight:600;color:var(--soft);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.folder button{flex:none;width:26px;height:26px;display:grid;place-items:center;color:var(--soft)}.folder button:hover{background:var(--hover)}.folder svg{width:15px;height:15px}
 #desk{flex:1 1 0;overflow:auto;position:relative;container-type:inline-size;scroll-behavior:auto}
-#sheet{position:relative;width:calc(min(860px,100% - 56px)*var(--zoom));margin:28px auto 40px;min-height:calc(100% - 68px);background:var(--page);border-radius:3px;box-shadow:0 0 0 1px light-dark(#0000000d,#ffffff12),0 10px 30px -12px #0005;cursor:text;display:flex}
+#sheet{position:relative;width:calc(min(var(--width),100% - 56px)*var(--zoom));margin:28px auto 40px;min-height:calc(100% - 68px);background:var(--page);border-radius:3px;box-shadow:0 0 0 1px light-dark(#0000000d,#ffffff12),0 10px 30px -12px #0005;cursor:text;display:flex}
 @container(max-width:700px){#sheet{width:calc(100%*var(--zoom));margin:0;min-height:100%;border-radius:0;box-shadow:none}.doc{padding:calc(32*var(--px)) calc(24*var(--px)) calc(80*var(--px))!important}}
 #src{flex:1 1 0;overflow:hidden;background:var(--page);border-left:1px solid var(--line)}
 [data-mode=canvas] #src,[data-mode=markdown] #desk{display:none}[data-mode=markdown] #src{border:0}
@@ -136,7 +137,7 @@ button:disabled{opacity:.35}:focus-visible{outline:2px solid var(--accent);outli
 <style>
 #foot{display:flex;align-items:center;gap:14px;padding:5px 14px;background:var(--bar);border-top:1px solid var(--line);font-size:13px;color:var(--soft);white-space:nowrap}
 #where{display:flex;gap:8px;align-items:center;margin-right:auto;overflow:hidden}#where code,#tip code,.menu code{font:13px var(--mono);background:var(--wash);color:var(--ink);border-radius:4px;padding:1px 6px;white-space:pre}
-#foot button{padding:2px 8px;height:26px}#foot button:hover{background:var(--hover)}#foot #linked[aria-pressed=true]{background:var(--accentwash);color:var(--accent)}.sz{display:flex;align-items:center}
+#foot button{padding:2px 8px;height:26px}#foot button:hover{background:var(--hover)}#foot #linked[aria-pressed=true]{background:var(--accentwash);color:var(--accent)}.controls{display:flex;align-items:center;gap:2px;margin-left:-2px;padding-left:8px;border-left:1px solid var(--line)}#foot #font{font-size:15px;font-weight:500}
 @media(max-width:560px){#mins,#chars{display:none}}@media(max-width:760px){#foot:has(#zoom:not([hidden])) :is(#mins,#chars){display:none}}
 #tip{position:fixed;z-index:60;background:var(--ink);color:var(--page);border-radius:8px;padding:7px 10px;font-size:13px;pointer-events:none;display:flex;gap:9px;align-items:center;box-shadow:0 6px 20px #0004}#tip code{background:color-mix(in srgb,var(--page) 18%,transparent);color:inherit}#tip span{opacity:.75}
 .menu,.bub{position:fixed;z-index:40;background:var(--page);border:1px solid var(--line);border-radius:11px;box-shadow:0 12px 36px -8px #0006;padding:5px}
@@ -158,7 +159,7 @@ button:disabled{opacity:.35}:focus-visible{outline:2px solid var(--accent);outli
 dialog{border:1px solid var(--line);border-radius:14px;background:var(--page);color:var(--ink);padding:20px 22px;max-width:430px;width:calc(100% - 32px);box-shadow:0 30px 80px -20px #0009}dialog::backdrop{background:#0d0a1166}dialog h2{margin:0 0 8px;font-size:17px;overflow-wrap:anywhere}dialog p{margin:0 0 12px;color:var(--soft);line-height:1.5;overflow-wrap:anywhere}dialog .row{margin-top:18px}
 #drop{position:absolute;inset:12px;z-index:25;border:3px dashed var(--accent);border-radius:14px;background:color-mix(in srgb,var(--accentwash) 88%,transparent);display:grid;place-items:center;font-size:20px;font-weight:600;color:var(--accent);pointer-events:none}
 </style>
-<footer id="foot"><div id="where" aria-live="off"></div><span id="words"></span><span id="chars"></span><span id="mins"></span><button type="button" id="linked" aria-pressed="true" title="When on, the canvas and the Markdown scroll together" hidden>Scroll together</button><button type="button" id="zoom" hidden></button><div class="sz"><button type="button" id="font" aria-haspopup="menu" aria-label="Document font"></button><button type="button" id="smaller" aria-label="Smaller text">A−</button><button type="button" id="bigger" aria-label="Larger text">A+</button></div></footer>
+<footer id="foot"><div id="where" aria-live="off"></div><span id="words"></span><span id="chars"></span><span id="mins"></span><div class="controls"><button type="button" id="linked" aria-pressed="true" title="When on, the canvas and the Markdown scroll together" hidden>Scroll together</button><button type="button" id="zoom" hidden></button><button type="button" id="font" aria-haspopup="menu" aria-label="Typeface and line width">Aa</button><button type="button" id="smaller" aria-label="Smaller text">A−</button><button type="button" id="bigger" aria-label="Larger text">A+</button></div></footer>
 <datalist id="langs"></datalist>
 <div id="tip" role="tooltip" hidden></div><div id="toast" role="status" hidden></div>
 <script src="app.js"></script>

@@ -6,6 +6,7 @@ import AppKit
 enum MainMenu {
     private static var recentMenu = NSMenu(title: "Open Recent")
     private static var viewItems: [String: NSMenuItem] = [:]
+    private static var widthItems: [String: NSMenuItem] = [:]
     private static var outlineItem: NSMenuItem?
     private static var sidebarItem: NSMenuItem?
 
@@ -123,6 +124,12 @@ enum MainMenu {
         outlineItem = action(view, "Outline", "outline", "o", [.command, .shift], target: target)
         action(view, "Scroll Together in Split", "linked", "", target: target)
         view.addItem(.separator())
+        let width = view.addItem(withTitle: "Line Width", action: nil, keyEquivalent: "")
+        let widthMenu = NSMenu(title: "Line Width")
+        width.submenu = widthMenu
+        for title in ["Narrow", "Medium", "Wide"] {
+            widthItems[title.lowercased()] = action(widthMenu, title, title.lowercased(), "", target: target)
+        }
         action(view, "Bigger Text", "bigger", "+", target: target)
         action(view, "Smaller Text", "smaller", "-", target: target)
         action(view, "Actual Size", "actualSize", "0", target: target)
@@ -197,8 +204,9 @@ enum MainMenu {
         }
     }
 
-    static func setViewState(view: String, sidebar: Bool, outline: Bool) {
+    static func setViewState(view: String, sidebar: Bool, outline: Bool, width: String) {
         for (name, item) in viewItems { item.state = name == view ? .on : .off }
+        for (name, item) in widthItems { item.state = name == width ? .on : .off }
         sidebarItem?.title = sidebar ? "Hide Sidebar" : "Show Sidebar"
         outlineItem?.state = outline ? .on : .off
     }
