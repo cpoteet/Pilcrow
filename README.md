@@ -27,7 +27,7 @@ To open Markdown files in Pilcrow when you double-click them, choose **Pilcrow �
 
 ### Formatting
 
-The toolbar has headings, lists, links, tables, code and the rest. Rest the pointer on a button to see the Markdown it writes and its keyboard shortcut.
+The toolbar has headings, lists, links, tables, code and the rest. **Help › Quick Reference** (⌘/) shows the Markdown each button writes, and every keyboard shortcut.
 
 You can also type `/` on an empty line, or after a space, and pick what you want from the menu. Keep typing to narrow it down, as in `/table` or `/todo`. If you already know Markdown, just type it: `## ` starts a heading, and `**bold**` turns bold.
 

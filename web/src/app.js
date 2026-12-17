@@ -1318,9 +1318,7 @@ const hideTip = () => {
 function attachTip(button, c) {
   const show = () => {
     const tip = $("#tip");
-    tip.replaceChildren(h("b", { textContent: c.name }));
-    if (c.md) tip.append(h("code", { textContent: c.md }));
-    if (c.keys) tip.append(h("span", { textContent: keyLabel(c.keys) }));
+    tip.replaceChildren(c.name);
     tip.hidden = false;
     const r = button.getBoundingClientRect();
     const w = tip.offsetWidth;
@@ -2400,7 +2398,7 @@ function buildActions() {
   toggle.onclick = actions.sidebar;
   // Under the bar rather than over it.
   attachTextTip($("#state"), savedWhere, (r, tip) => [(r.left + r.right - tip.offsetWidth) / 2, $("#bar").getBoundingClientRect().bottom + 4], 280);
-  attachTip(toggle, { name: "Sidebar", keys: "Ctrl-Mod-S" });
+  attachTip(toggle, { name: "Sidebar" });
   document.querySelectorAll("[data-side]").forEach((b) => (b.onclick = () => showSide(b.dataset.side)));
 }
 
