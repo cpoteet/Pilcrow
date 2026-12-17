@@ -1,5 +1,6 @@
-// Bundles src/ into ../Resources/web/: app.js, which the app loads, and
-// parser.js, its worker.
+// Bundles src/ into ../Resources/web/: app.js, which the app loads,
+// source-view.js, which that loads for the Markdown view, chunk.js, which both
+// use, and parser.js, the worker.
 // Only needed after changing the JavaScript: the Swift build uses the
 // committed bundle and doesn't need Node.
 import { build } from "esbuild";
@@ -7,9 +8,8 @@ import { build } from "esbuild";
 const bundle = (name, options) =>
   build({
     entryPoints: [`src/${name}.js`],
-    outfile: `../Resources/web/${name}.js`,
+    outdir: "../Resources/web",
     bundle: true,
-    format: "iife",
     target: ["safari17"],
     minify: true,
     legalComments: "none",
@@ -18,6 +18,6 @@ const bundle = (name, options) =>
     ...options,
   });
 
-await bundle("app");
+await bundle("app", { format: "esm", splitting: true, chunkNames: "[name]" });
 // A worker has no document, which some libraries have another version for.
-await bundle("parser", { conditions: ["worker"] });
+await bundle("parser", { format: "iife", conditions: ["worker"] });

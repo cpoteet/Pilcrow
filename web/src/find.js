@@ -1,32 +1,17 @@
 // The find and replace bar under the toolbar. One bar searches both sides:
-// the canvas with prosemirror-search, the Markdown with CodeMirror's search,
-// whose own panel stays hidden and only turns its highlighting on.
+// the canvas with prosemirror-search, the Markdown with CodeMirror's search.
 import { TextSelection } from "prosemirror-state";
 import { SearchQuery, setSearchState, findNext, findPrev, replaceNext, replaceAll } from "prosemirror-search";
-import {
-  SearchQuery as SourceQuery,
-  search,
-  setSearchQuery,
-  searchPanelOpen,
-  openSearchPanel,
-  closeSearchPanel,
-  findNext as sourceNext,
-  findPrevious as sourcePrev,
-  replaceNext as sourceReplace,
-  replaceAll as sourceReplaceAll,
-} from "@codemirror/search";
 import { h } from "./dom.js";
 import { icons } from "./icons.js";
 
-// For the Markdown view's extensions.
-export const sourceSearch = search({ top: true, createPanel: () => ({ dom: h("div", { hidden: true }) }) });
-
 const MOST = 2000; // matches counted before giving up
 
-// canvas, source: the two editors. inSource(): which one is being searched.
+// canvas: that editor. source(), cm(): the Markdown view and source-view.js, or
+// null until it is first used. inSource(): which one is being searched.
 // shows(side): whether "canvas" or "markdown" is on screen.
 // onMove(): a match was brought into view. onClose(): the bar went away.
-export function createFind(mount, { canvas, source, inSource, shows, onMove, onClose }) {
+export function createFind(mount, { canvas, source, cm, inSource, shows, onMove, onClose }) {
   const field = (label) => h("input", { placeholder: label, ariaLabel: label, spellcheck: false, autocomplete: "off" });
   const button = (props, ...children) => h("button", { type: "button", ...props }, ...children);
   const query = field("Find");
@@ -44,10 +29,7 @@ export function createFind(mount, { canvas, source, inSource, shows, onMove, onC
   // Marking every match in one that is hidden would only be slow.
   function apply(on = isOpen()) {
     view.dispatch(setSearchState(view.state.tr, new SearchQuery(on && shows("canvas") ? spec() : { search: "" })));
-    if (on && shows("markdown")) {
-      if (!searchPanelOpen(source.state)) openSearchPanel(source);
-      source.dispatch({ effects: setSearchQuery.of(new SourceQuery(spec())) });
-    } else if (searchPanelOpen(source.state)) closeSearchPanel(source);
+    if (source()) cm().showMatches(source(), on && shows("markdown") ? spec() : null);
     recount();
   }
 
@@ -60,8 +42,8 @@ export function createFind(mount, { canvas, source, inSource, shows, onMove, onC
       if (match.from === selected.from && match.to === selected.to) at = total;
     };
     if (query.value && inSource()) {
-      const cursor = new SourceQuery(spec()).getCursor(source.state);
-      for (let next = cursor.next(); !next.done && total < MOST; next = cursor.next()) add(next.value, source.state.selection.main);
+      const cursor = cm().matches(source(), spec());
+      for (let next = cursor.next(); !next.done && total < MOST; next = cursor.next()) add(next.value, source().state.selection.main);
     } else if (query.value) {
       const q = new SearchQuery(spec());
       for (let from = 0, match; total < MOST && (match = q.findNext(view.state, from)); from = match.to) add(match, view.state.selection);
@@ -71,9 +53,10 @@ export function createFind(mount, { canvas, source, inSource, shows, onMove, onC
     for (const b of [prev, next, replace, all]) b.disabled = !total;
   }
 
+  // onSource: the name of the command in source-view.js.
   const run = (onCanvas, onSource) => {
     if (!query.value) return;
-    if (inSource()) onSource(source);
+    if (inSource()) cm()[onSource](source());
     else {
       onCanvas(view.state, view.dispatch);
       const desk = view.dom.closest("#desk").getBoundingClientRect();
@@ -85,8 +68,8 @@ export function createFind(mount, { canvas, source, inSource, shows, onMove, onC
     onMove();
     recount();
   };
-  const goNext = () => run(findNext, sourceNext);
-  const goPrev = () => run(findPrev, sourcePrev);
+  const goNext = () => run(findNext, "findNext");
+  const goPrev = () => run(findPrev, "findPrevious");
 
   // From the menu bar, where the last search carries on with the bar closed.
   const step = (go) => () => {
@@ -100,7 +83,7 @@ export function createFind(mount, { canvas, source, inSource, shows, onMove, onC
   // As you type, stay on the match you're at while it still fits.
   function typed() {
     apply();
-    if (inSource()) source.dispatch({ selection: { anchor: source.state.selection.main.from } });
+    if (inSource()) source().dispatch({ selection: { anchor: source().state.selection.main.from } });
     else {
       const { state } = view;
       view.dispatch(state.tr.setSelection(TextSelection.near(state.doc.resolve(state.selection.from))));
@@ -116,13 +99,13 @@ export function createFind(mount, { canvas, source, inSource, shows, onMove, onC
 
   const prev = button({ className: "sq", html: icons["chevron-left"], title: "Previous match  \u21E7\u2318G", aria: { label: "Previous match" }, onclick: goPrev });
   const next = button({ className: "sq", html: icons["chevron-right"], title: "Next match  \u2318G", aria: { label: "Next match" }, onclick: goNext });
-  const replace = button({ textContent: "Replace", onclick: () => run(replaceNext, sourceReplace) });
-  const all = button({ textContent: "All", title: "Replace all", aria: { label: "Replace all" }, onclick: () => run(replaceAll, sourceReplaceAll) });
+  const replace = button({ textContent: "Replace", onclick: () => run(replaceNext, "replaceNext") });
+  const all = button({ textContent: "All", title: "Replace all", aria: { label: "Replace all" }, onclick: () => run(replaceAll, "replaceAll") });
   const shut = button({ className: "sq", html: icons.x, title: "Close", aria: { label: "Close" }, onclick: close });
 
   function open() {
     const selection = inSource()
-      ? source.state.sliceDoc(source.state.selection.main.from, source.state.selection.main.to)
+      ? source().state.sliceDoc(source().state.selection.main.from, source().state.selection.main.to)
       : view.state.doc.textBetween(view.state.selection.from, view.state.selection.to, "\n");
     mount.hidden = false;
     if (selection && selection.length < 80 && !selection.includes("\n")) query.value = selection;

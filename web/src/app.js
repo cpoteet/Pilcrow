@@ -2,24 +2,6 @@
 import { TextSelection, Selection, NodeSelection } from "prosemirror-state";
 import { undo, redo, undoDepth, redoDepth } from "prosemirror-history";
 import { isInTable } from "prosemirror-tables";
-import { EditorState, Annotation } from "@codemirror/state";
-import { EditorView, keymap, lineNumbers, drawSelection, highlightActiveLine } from "@codemirror/view";
-import {
-  history as cmHistory,
-  undo as cmUndo,
-  redo as cmRedo,
-  undoDepth as cmUndoDepth,
-  redoDepth as cmRedoDepth,
-  defaultKeymap,
-  historyKeymap,
-  indentMore,
-  indentLess,
-  isolateHistory,
-} from "@codemirror/commands";
-import { searchKeymap } from "@codemirror/search";
-import { syntaxHighlighting, HighlightStyle } from "@codemirror/language";
-import { markdown as markdownLanguage } from "@codemirror/lang-markdown";
-import { tags } from "@lezer/highlight";
 
 import { schema, nodes, safeHref } from "./schema.js";
 import { parseMarkdown, findStarts, serializeDoc } from "./markdown.js";
@@ -48,8 +30,7 @@ import {
   removeLink,
   setImage,
 } from "./commands.js";
-import { textChange, clearSource, wrapSelection, setLinePrefix, insertBlockText, markdownTable, insertFootnoteText } from "./source-commands.js";
-import { sourceTyping } from "./typing.js";
+import { clearSource, wrapSelection, setLinePrefix, insertBlockText, markdownTable, insertFootnoteText } from "./source-commands.js";
 import { countWords, countAll } from "./counts.js";
 import { createZoom, clampZoom } from "./zoom.js";
 import { icons } from "./icons.js";
@@ -59,7 +40,7 @@ import { dirname, basename, tilde, stripExt, errText, errCode, samePath, renamed
 import { decode, encode } from "./encoding.js";
 import { createFiles } from "./files.js";
 import { createSlash } from "./slash.js";
-import { createFind, sourceSearch } from "./find.js";
+import { createFind } from "./find.js";
 import { toPage, toRichText } from "./export.js";
 import SAMPLE from "./sample.md";
 
@@ -94,7 +75,8 @@ const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2
 // that serializeDoc reuses. pm/cms hold the editors' states while the tab is
 // in the background; place is what was at the top of the canvas, left how far
 // it was scrolled sideways at which zoom, and ctop the other side's position. sel is the selection on
-// each side when it was last backed up.
+// each side when it was last backed up. opened is the text it was opened with,
+// until the Markdown view has it.
 const makeTab = (text = "", props = {}) => ({
   id: newId(),
   text,
@@ -109,6 +91,7 @@ const makeTab = (text = "", props = {}) => ({
   cmStale: false,
   pm: null,
   cms: null,
+  opened: text,
   left: 0,
   ctop: 0,
   place: null,
@@ -124,7 +107,7 @@ const isDirty = (tab = cur) => tab.text !== tab.saved;
 const isDisposable = (tab) => (tab.sample && !isDirty(tab)) || (!tab.path && !tab.text.trim());
 
 let canvas; // the ProseMirror editor
-let source; // the CodeMirror view
+let source = null; // the CodeMirror view, once there is one: see loadSource
 let focusSide = "canvas"; // which side of the split you last typed in
 let canvasTimer = 0; // canvas edits waiting to become Markdown
 let sourceTimer = 0; // Markdown edits waiting to reach the canvas
@@ -134,7 +117,6 @@ let find; // the find and replace bar
 let slash; // the menu that "/" opens on the canvas
 let zoom; // pinching the canvas
 let dialogOpen = false;
-const fromCanvas = Annotation.define();
 const sourceActive = () => prefs.view === "markdown" || (prefs.view === "split" && focusSide === "source");
 
 // ---------------------------------------------------------------- canvas <-> Markdown
@@ -164,17 +146,11 @@ function canvasToText() {
   followCursor();
 }
 
-// Bring the Markdown view up to date with the smallest possible change.
+// Bring the Markdown view up to date.
 function syncSource() {
-  if (!cur.cmStale) return;
+  if (!source || !cur.cmStale) return;
   cur.cmStale = false;
-  const now = source.state.doc.toString();
-  const want = cur.text;
-  if (now === want) return;
-  source.dispatch({
-    changes: textChange(now, want),
-    annotations: fromCanvas.of(true),
-  });
+  cm.syncText(source, cur.text);
 }
 
 function onSourceChange() {
@@ -214,11 +190,15 @@ function showBroken(e) {
   canvas.load(empty.doc);
   clearTimeout(canvasTimer);
   canvasTimer = 0;
-  if (prefs.view !== "markdown") {
+  loadSource().then(() => {
+    if (!source || !cur.broken || prefs.view === "markdown") return;
     prefs.view = "markdown";
     focusSide = scrollLead = "source";
+    const typing = canvas.view.hasFocus() || document.activeElement === document.body;
     if (booted) applyPrefs();
-  }
+    find.refresh();
+    if (typing) source.focus();
+  });
   toast(
     "The canvas can\u2019t show this document, so here is its Markdown. You can still edit and save it.",
     ...DISMISS,
@@ -254,10 +234,10 @@ function backup(tab = cur) {
   }
   const { text, saved, name, path, fmt, mtime, sample } = tab;
   const pm = tab === cur ? canvas.view.state : tab.pm;
-  const cm = tab === cur ? source.state : tab.cms;
-  if (pm && cm) {
+  const cms = tab === cur ? source?.state : tab.cms;
+  if (pm) {
     const ends = ({ anchor, head }) => [anchor, head];
-    tab.sel = { canvas: ends(pm.selection), source: ends(cm.selection.main) };
+    tab.sel = { canvas: ends(pm.selection), source: cms ? ends(cms.selection.main) : tab.sel?.source || [0, 0] };
   }
   storage.set("tab." + tab.id, { text, saved: saved === text ? null : saved, name, path, fmt, mtime, sample, sel: tab.sel });
 }
@@ -313,13 +293,13 @@ function resetTab(text, { tree, ...props } = {}) {
   canvasTimer = sourceTimer = 0;
   Object.assign(
     cur,
-    { text, saved: text, name: "Untitled", path: null, fmt: {}, mtime: 0, sample: false, cmStale: false, left: 0, place: null, ctop: 0, sel: null },
+    { text, saved: text, opened: text, cms: null, name: "Untitled", path: null, fmt: {}, mtime: 0, sample: false, cmStale: false, left: 0, place: null, ctop: 0, sel: null },
     props,
   );
   imageCache.clear();
   forgetPlaces();
   loadCanvas(text, tree);
-  source.setState(sourceState(text));
+  showSource();
   $("#desk").scrollTo(0, 0);
   paintState();
   paintWords();
@@ -347,11 +327,11 @@ function stashTab() {
   if (backupTimer) backup();
   Object.assign(cur, {
     pm: canvas.view.state,
-    cms: source.state,
+    cms: source?.state || null,
     left: $("#desk").scrollLeft,
     place: zoom.place(),
     zoom: prefs.zoom,
-    ctop: source.scrollDOM.scrollTop,
+    ctop: source?.scrollDOM.scrollTop || 0,
   });
 }
 
@@ -364,13 +344,13 @@ function switchTab(tab, skipStash) {
   forgetPlaces();
   if (tab.pm && !tab.broken) {
     canvas.show(tab.pm);
-    source.setState(tab.cms);
   } else {
+    tab.opened = tab.text;
+    tab.cms = null;
     loadCanvas(tab.text);
-    source.setState(sourceState(tab.text));
-    tab.cmStale = false;
     if (tab.sel) restoreSelection(tab.sel);
   }
+  showSource();
   tab.pm = tab.cms = null;
   if (prefs.view !== "canvas") syncSource();
   const scroll = () => {
@@ -380,7 +360,7 @@ function switchTab(tab, skipStash) {
   scroll();
   requestAnimationFrame(() => {
     if (cur === tab) {
-      source.scrollDOM.scrollTop = tab.ctop;
+      if (source) source.scrollDOM.scrollTop = tab.ctop;
       scroll();
     }
   });
@@ -399,8 +379,6 @@ function restoreSelection(sel) {
   const { state } = canvas.view;
   const [a, b] = sel.canvas.map((n) => state.doc.resolve(within(n, state.doc.content.size)));
   canvas.view.dispatch(state.tr.setSelection(TextSelection.between(a, b)));
-  const [anchor, head] = sel.source.map((n) => within(n, source.state.doc.length));
-  source.dispatch({ selection: { anchor, head } });
 }
 
 const refreshFind = () => find.refresh();
@@ -1079,15 +1057,15 @@ const COMMANDS = {
     icon: "undo-2",
     keys: "Mod-Z",
     cv: undo,
-    src: cmUndo,
-    off: () => (sourceActive() ? !cmUndoDepth(source.state) : !undoDepth(canvas.view.state)),
+    src: (view) => cm.undo(view),
+    off: () => (sourceActive() ? !cm.undoDepth(source.state) : !undoDepth(canvas.view.state)),
   }),
   redo: cmd("Redo", {
     icon: "redo-2",
     keys: "Mod-Shift-Z",
     cv: redo,
-    src: cmRedo,
-    off: () => (sourceActive() ? !cmRedoDepth(source.state) : !redoDepth(canvas.view.state)),
+    src: (view) => cm.redo(view),
+    off: () => (sourceActive() ? !cm.redoDepth(source.state) : !redoDepth(canvas.view.state)),
   }),
   text: cmd("Plain text", {
     label: "Text",
@@ -1139,13 +1117,13 @@ const COMMANDS = {
     src: setLinePrefix(() => "- [ ] "),
     on: (s) => listKind(s) === "task",
   }),
-  outdent: cmd("Move item out", { icon: "indent-decrease", keys: "Shift-Tab", cv: liftItem, src: indentLess, off: (s) => !sourceActive() && !liftItem(s) }),
+  outdent: cmd("Move item out", { icon: "indent-decrease", keys: "Shift-Tab", cv: liftItem, src: (view) => cm.indentLess(view), off: (s) => !sourceActive() && !liftItem(s) }),
   indent: cmd("Nest item", {
     icon: "indent-increase",
     md: "two spaces before the item",
     keys: "Tab",
     cv: sinkItem,
-    src: indentMore,
+    src: (view) => cm.indentMore(view),
     off: (s) => !sourceActive() && !sinkItem(s),
   }),
   link: cmd("Link", { icon: "link", label: "Link", md: "[text](address)", keys: "Mod-K", ui: () => linkDialog(), src: wrapSelection("[", "](https://)"), on: (s) => !!linkAt(s) }),
@@ -1190,7 +1168,7 @@ function runCommand(name, anchor) {
   if (c.ui && !(sourceActive() && c.src)) return c.ui(anchor || toolButtons[name]);
   if (sourceActive()) {
     canvasToText();
-    if (c.src !== cmUndo && c.src !== cmRedo) source.dispatch({ annotations: isolateHistory.of("full") });
+    if (name !== "undo" && name !== "redo") cm.isolate(source);
     c.src(source);
     source.focus();
   } else {
@@ -1773,7 +1751,7 @@ function jumpToHeading(i) {
     if (offsets[i] != null) {
       source.dispatch({
         selection: { anchor: offsets[i] },
-        effects: linkedActive() ? [] : EditorView.scrollIntoView(offsets[i], { y: "start", yMargin: 20 }),
+        effects: linkedActive() ? [] : cm.scrollToTop(offsets[i]),
       });
       if (prefs.view === "markdown") source.focus();
     }
@@ -2062,7 +2040,10 @@ function followCursor() {
   });
 }
 
+let wantedView = "";
 function setView(view) {
+  wantedView = view;
+  if (view !== "canvas" && !source) return loadSource().then(() => source && wantedView === view && setView(view));
   flushEdits();
   if (cur.broken && view !== "markdown")
     return toast("The canvas can\u2019t show this document yet, but its Markdown is safe to edit.");
@@ -2118,33 +2099,10 @@ function paintPrefs() {
   call("viewState", { view: prefs.view, sidebar: prefs.sidebar, outline: outlineShown(), width: prefs.width }).catch(() => {});
   paintToolbar();
   paintBubble();
-  source.requestMeasure();
+  source?.requestMeasure();
 }
 
 // ---------------------------------------------------------------- the Markdown view
-
-const sourceTheme = EditorView.theme({
-  "&": { background: "transparent", color: "var(--ink)" },
-  ".cm-gutters": { background: "transparent", color: "var(--soft)", border: "0", paddingLeft: "8px", opacity: 0.6 },
-  ".cm-activeLine": { background: "color-mix(in srgb,var(--wash) 60%,transparent)" },
-  ".cm-cursor": { borderLeftColor: "var(--accent)", borderLeftWidth: "2px" },
-  "&.cm-focused .cm-selectionBackground, .cm-selectionBackground": { background: "var(--accentwash)!important" },
-  ".cm-searchMatch": { background: "var(--match)!important", borderRadius: "2px" },
-  ".cm-searchMatch-selected": { background: "var(--matchon)!important" },
-  ".cm-panels": { background: "var(--bar)", color: "var(--ink)" },
-  ".cm-textfield": { background: "var(--page)", borderColor: "var(--line)", fontSize: "14px" },
-  ".cm-button": { background: "var(--wash)", borderColor: "var(--line)", fontSize: "13px" },
-});
-
-const sourceHighlight = HighlightStyle.define([
-  { tag: tags.heading, fontWeight: "600" },
-  { tag: tags.strong, fontWeight: "600" },
-  { tag: tags.emphasis, fontStyle: "italic" },
-  { tag: tags.strikethrough, textDecoration: "line-through" },
-  { tag: [tags.processingInstruction, tags.contentSeparator, tags.meta], color: "var(--accent)" },
-  { tag: [tags.link, tags.url], color: "var(--accent)" },
-  { tag: [tags.monospace, tags.comment], color: "var(--soft)" },
-]);
 
 // These belong to the menu bar, which runs them through the actions below.
 const menuKeys = new Set([
@@ -2153,39 +2111,60 @@ const menuKeys = new Set([
     .map((c) => c.keys.replace(/-([A-Z])$/, (_, k) => "-" + k.toLowerCase())),
   ...["Mod-[", "Mod-]", "Mod-g"],
 ]);
-// Nor may CodeMirror open or close a search panel of its own.
-const notInMenu = (binding) => !menuKeys.has(binding.mac || binding.key) && !(searchKeymap.includes(binding) && /^(F3|Escape)$/.test(binding.key));
+// CodeMirror, and its view: null until the Markdown side is first on show.
+let cm = null;
+let sourceStates = null;
+let sourceLoad = null;
 
-const sourceState = (text) =>
-  EditorState.create({
-    doc: text,
-    extensions: [
-      lineNumbers(),
-      cmHistory(),
-      drawSelection(),
-      highlightActiveLine(),
-      EditorView.lineWrapping,
-      markdownLanguage(),
-      syntaxHighlighting(sourceHighlight),
-      sourceSearch,
-      sourceTyping,
-      sourceTheme,
-      EditorView.contentAttributes.of({ "aria-label": "Markdown source", spellcheck: "true" }),
-      keymap.of([
-        ...[...defaultKeymap, ...searchKeymap, ...historyKeymap].filter(notInMenu),
-        { key: "Tab", run: indentMore, shift: indentLess },
-      ]),
-      EditorView.updateListener.of((u) => {
-        if (u.docChanged && !u.transactions.some((tr) => tr.annotation(fromCanvas))) onSourceChange();
-        if (u.docChanged || u.selectionSet || u.focusChanged) {
+// Resolves once there is a source, or it has been said that there can't be.
+const loadSource = () =>
+  (sourceLoad ||= import("./source-view.js").then(
+    (module) => {
+      const made = module.createSource($("#src"), {
+        menuKeys,
+        onEdit: onSourceChange,
+        onSelect: (u) => {
           if (u.focusChanged && u.view.hasFocus) focusSide = "source";
-          if (canvas) paintToolbar();
-          if (u.selectionSet && u.view.hasFocus) followOutline("cursor");
-          if (u.selectionSet && u.view.hasFocus) followCursor();
-        }
-      }),
-    ],
-  });
+          paintToolbar();
+          if (u.selectionSet && u.view.hasFocus) {
+            followOutline("cursor");
+            followCursor();
+          }
+        },
+      });
+      cm = module;
+      source = made.view;
+      sourceStates = made.newState;
+      source.scrollDOM.addEventListener(
+        "scroll",
+        () => {
+          followOutline();
+          onScroll("source");
+        },
+        { passive: true },
+      );
+      showSource();
+    },
+    (e) => {
+      sourceLoad = null;
+      logError("Loading", "the Markdown view", e);
+      toast("The Markdown view didn\u2019t open. Quit Pilcrow and open it again.", ...DISMISS);
+    },
+  ));
+
+// Put the current tab's text in the Markdown view.
+function showSource() {
+  if (!source) return;
+  const tab = cur;
+  if (tab.cms) return source.setState(tab.cms);
+  const text = tab.opened ?? tab.text;
+  source.setState(sourceStates(text));
+  tab.opened = null;
+  tab.cmStale = text !== tab.text;
+  if (!tab.sel) return;
+  const [anchor, head] = tab.sel.source.map((n) => within(n || 0, 0, text.length));
+  source.dispatch({ selection: { anchor, head } });
+}
 
 // ---------------------------------------------------------------- app actions, menus
 
@@ -2342,7 +2321,7 @@ canvas = createEditor($("#sheet"), {
     if (safe) openURL(safe);
   },
   onSelect: (docChanged) => {
-    if (!canvas || !source) return;
+    if (!canvas || !find) return;
     if (docChanged) {
       paintOutline();
       const doc = canvas.view.state.doc;
@@ -2387,11 +2366,10 @@ files = createFiles($("#files"), {
   tip: attachSideTip,
 });
 
-source = new EditorView({ state: EditorState.create({ doc: "", extensions: sourceSearch }), parent: $("#src") });
-
 find = createFind($("#find"), {
   canvas,
-  source,
+  source: () => source,
+  cm: () => cm,
   inSource: sourceActive,
   shows: (side) => prefs.view === "split" || prefs.view === side,
   onMove: () => (scrollLead = sourceActive() ? "source" : "canvas"),
@@ -2414,14 +2392,6 @@ $("#desk").addEventListener(
     slash.place();
     paintBubble();
     onScroll("canvas");
-  },
-  { passive: true },
-);
-source.scrollDOM.addEventListener(
-  "scroll",
-  () => {
-    followOutline();
-    onScroll("source");
   },
   { passive: true },
 );
@@ -2551,6 +2521,10 @@ const restore = (saved, id) =>
       })
     : null;
 
+if (prefs.view !== "canvas") {
+  await loadSource();
+  if (!source) prefs.view = "canvas";
+}
 const savedTabs = storage.get("tabs", null);
 for (const id of savedTabs?.ids || []) {
   const tab = restore(storage.get("tab." + id, null), id);

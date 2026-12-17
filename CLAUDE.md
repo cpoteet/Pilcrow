@@ -28,7 +28,8 @@ README.md is the user guide. Everything about the code is here.
   - `markdown.js` reads and writes Markdown, keeping the source of every block
     that hasn't been edited.
   - `schema.js`, `editor.js`, `commands.js`: the canvas (ProseMirror).
-  - `source-commands.js`: the toolbar's commands in the Markdown view (CodeMirror).
+  - `source-view.js`: the Markdown view (CodeMirror), loaded the first time it is
+    used. `source-commands.js`: the toolbar's commands there.
   - `app.js`: tabs, toolbar, views, outline, popovers, messages, saving.
   - `encoding.js`: a file's bytes to text and back, keeping its encoding and
     each line's ending.
@@ -42,7 +43,8 @@ README.md is the user guide. Everything about the code is here.
   - `export.js`, `export.css`: exported HTML and rich text.
   - `native.js`: the page's side of the bridge, and saved state.
 - `Resources/web/` is what ships: `index.html` (markup and styles), fonts, and
-  `app.js` and `parser.js`, which are built from `web/src/` and committed.
+  `app.js`, `source-view.js`, `chunk.js` (what those two share) and `parser.js`,
+  which are built from `web/src/` and committed.
 - `Tests/main.swift` checks the Swift side; `web/test/` the Markdown engine.
 
 ## Build and test
@@ -75,7 +77,7 @@ notarization, stapling, and a Gatekeeper check of the unpacked zip.
   create or type credentials; if one is missing, stop and say so.
 - No entitlements are needed: WebKit runs the page in its own process.
 - Pilcrow is not open source: `LICENSE.md` has the same terms as Quill's. After
-  adding or updating a library that ends up in `app.js`, or a font, update
+  adding or updating a library that ends up in the page, or a font, update
   `NOTICES.md`. The build puts both in the app and shows them in About.
 
 ## Rules that matter
@@ -103,7 +105,7 @@ notarization, stapling, and a Gatekeeper check of the unpacked zip.
   and mail addresses, the web view only ever navigates to `pilcrow://app`, and
   `index.html` has a Content Security Policy.
 - Keyboard shortcuts belong to the menu bar. Don't also bind them in the page:
-  the page sees the key first and the menu never would. `notInMenu` in `app.js`
+  the page sees the key first and the menu never would. `notInMenu` in `source-view.js`
   keeps CodeMirror's own bindings out of the way. Control-Tab is the exception,
   since WebKit doesn't pass it on.
 - While there is a cursor anywhere on the page, WebKit spends time on every block
@@ -115,6 +117,10 @@ notarization, stapling, and a Gatekeeper check of the unpacked zip.
 - Parsing leaves garbage many times the size of the text, and WebKit is slow to
   collect it in the page. The worker stops after a few idle seconds, and takes
   its garbage along.
+- CodeMirror takes about 15 MB, so only `source-view.js` imports it, and `source`
+  in `app.js` is null until Split or Markdown view is first on show. Until then
+  a tab keeps the text it was opened with (`opened`), which the view starts from
+  so that canvas edits can be undone there.
 - Every pause in typing in the Markdown view replaces the whole canvas document.
   The undo history keeps the text of each version (`SourceStep`) and parses it
   again when undone. Keeping the documents took a megabyte a pause for 50 KB.
