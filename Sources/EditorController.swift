@@ -111,6 +111,7 @@ final class EditorController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
     }
 
     func showWindow() {
+        wake()
         if !window.isVisible {
             // Without this, opening the window tabs into the page's first
             // field, and typing would rename the document.
@@ -218,6 +219,7 @@ final class EditorController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
     }
 
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        if hiding != nil { return false }
         switch item.action {
         case #selector(makeDefaultApp):
             let isDefault = FileOps.isDefaultApp()
@@ -337,6 +339,39 @@ final class EditorController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
                 self?.layoutTrafficLights()
             }
         }
+    }
+
+    // MARK: While hidden
+
+    // Hide Pilcrow, letting go of what the page last drew. See CLAUDE.md.
+    private var hiding: Task<Void, Never>?
+
+    @objc func hideApp(_ sender: Any?) {
+        guard hiding == nil else { return }
+        guard window.isVisible, !window.isMiniaturized, window.attachedSheet == nil, exporting == nil else { return NSApp.hide(sender) }
+        // Meanwhile the menu bar's shortcuts and clicks on the window do nothing.
+        window.ignoresMouseEvents = true
+        window.alphaValue = 0
+        window.contentView = NSView()
+        hiding = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(100))
+            guard let self, !Task.isCancelled else { return }
+            NSApp.hide(sender)
+            hiding = nil
+            window.alphaValue = 1
+            window.ignoresMouseEvents = false
+        }
+    }
+
+    func wake() {
+        hiding?.cancel()
+        hiding = nil
+        window.alphaValue = 1
+        window.ignoresMouseEvents = false
+        guard window.contentView !== webView else { return }
+        window.contentView = webView
+        window.makeFirstResponder(webView)
+        layoutTrafficLights()
     }
 
     func windowDidResize(_ notification: Notification) { layoutTrafficLights() }

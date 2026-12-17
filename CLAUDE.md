@@ -129,6 +129,10 @@ notarization, stapling, and a Gatekeeper check of the unpacked zip.
   Markdown view, where they broke tables and front matter. `spellcheck="false"`
   doesn't stop them. The Edit menu's items go straight to the web view, which
   keeps the choices in the app's preferences.
+- Hide Pilcrow takes the web view out of the window, which then gives back the
+  30 to 50 MB that hold what the page last drew. WebKit only does that while the
+  window is on screen, so the window turns see-through, and the app hides 0.1 s
+  later. Minimizing and Hide Others keep it, as the Dock's animation needs it.
 - AppKit calls a print operation's `didRun` off the main thread, so that callback
   must be `nonisolated` or the app crashes.
 - The title bar is transparent; the page draws the bar. The traffic lights are

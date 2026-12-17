@@ -25,7 +25,7 @@ enum MainMenu {
         services.submenu = servicesMenu
         NSApp.servicesMenu = servicesMenu
         app.addItem(.separator())
-        app.addItem(withTitle: "Hide Pilcrow", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+        app.addItem(withTitle: "Hide Pilcrow", action: #selector(EditorController.hideApp(_:)), keyEquivalent: "h").target = target
         let others = app.addItem(withTitle: "Hide Others", action: #selector(NSApplication.hideOtherApplications(_:)), keyEquivalent: "h")
         others.keyEquivalentModifierMask = [.command, .option]
         app.addItem(withTitle: "Show All", action: #selector(NSApplication.unhideAllApplications(_:)), keyEquivalent: "")

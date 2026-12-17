@@ -44,6 +44,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return true
     }
 
+    func applicationWillUnhide(_ notification: Notification) { controller?.wake() }
+
     func applicationDidBecomeActive(_ notification: Notification) {
         controller?.activated()
     }
