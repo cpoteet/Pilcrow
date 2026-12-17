@@ -110,8 +110,9 @@ export const fs = {
   },
   // { mtime, size, isDirectory, id } where id is the same for every name of one file
   stat: (path) => call("stat", { path }),
-  // Writes UTF-8 text; returns the new modification time.
-  write: (path, text) => change("write", { path, text }),
+  // Writes text as UTF-8, or as "utf-16le" or "utf-16be"; returns the new
+  // modification time.
+  write: (path, text, encoding = "utf-8") => change("write", { path, text, encoding }),
   // Renames a file within its folder; returns its new path.
   rename: (path, name) => change("rename", { path, name }),
   // A folder's subfolders and Markdown files: [{ name, path, folder }]

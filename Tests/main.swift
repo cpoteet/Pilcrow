@@ -36,6 +36,12 @@ let read = try! FileOps.read(path)
 let data = Data(base64Encoded: read["data"] as! String)!
 check(data == Data(text.utf8), "read returns the bytes written")
 check(read["mtime"] as? Double == mtime, "read and write agree on the modification time")
+// UTF-16 in either byte order, with the mark the page puts in front.
+let wide = dir.appendingPathComponent("wide.md").path
+_ = try! FileOps.write(wide, text: "\u{FEFF}H\u{E9}\u{1F600}", encoding: "utf-16le")
+check(FileManager.default.contents(atPath: wide) == Data([0xFF, 0xFE, 0x48, 0, 0xE9, 0, 0x3D, 0xD8, 0, 0xDE]), "UTF-16 little-endian")
+_ = try! FileOps.write(wide, text: "\u{FEFF}H\u{E9}\u{1F600}", encoding: "utf-16be")
+check(FileManager.default.contents(atPath: wide) == Data([0xFE, 0xFF, 0, 0x48, 0, 0xE9, 0xD8, 0x3D, 0xDE, 0]), "UTF-16 big-endian")
 do {
     _ = try FileOps.read(dir.path)
     check(false, "reading a folder throws")

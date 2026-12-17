@@ -51,6 +51,7 @@ import { icons } from "./icons.js";
 import { $, h } from "./dom.js";
 import { storage, home, fs, dialogs, copyText, copyRich, openURL, fileURL, call } from "./native.js";
 import { dirname, basename, tilde, stripExt, errText, errCode, samePath, renamed } from "./paths.js";
+import { decode, encode } from "./encoding.js";
 import { createFiles } from "./files.js";
 import { createSlash } from "./slash.js";
 import { createFind, sourceSearch } from "./find.js";
@@ -81,7 +82,8 @@ const savePrefs = () => storage.set("prefs", prefs);
 
 const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 
-// A tab. text is the Markdown now, saved what is on disk. gen is the parse
+// A tab. text is the Markdown now, saved what is on disk, and fmt how it is
+// written there (see encoding.js). gen is the parse
 // that serializeDoc reuses. pm/cms hold the editors' states while the tab is
 // in the background; top/ctop its scroll positions. sel is the selection on
 // each side when it was last backed up.
@@ -610,25 +612,6 @@ const addRecent = (path) => {
   updateMenu();
 };
 
-// Decode a file: UTF-8 if it is valid, Windows-1252 otherwise. Remember a
-// byte order mark and Windows line endings so saving keeps them.
-function decode(bytes) {
-  let text;
-  let encoding = "utf-8";
-  try {
-    text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
-  } catch {
-    encoding = "windows-1252";
-    text = new TextDecoder(encoding).decode(bytes);
-  }
-  const bom = text.charCodeAt(0) === 0xfeff;
-  if (bom) text = text.slice(1);
-  const crlf = /\r\n/.test(text) && !/[^\r]\n/.test(text);
-  return { text: text.replace(/\r\n?/g, "\n"), fmt: { bom, crlf }, encoding };
-}
-
-const encode = (text, fmt = {}) => (fmt.bom ? "\uFEFF" : "") + (fmt.crlf ? text.replace(/\n/g, "\r\n") : text);
-
 const PERMANENT = /^(ENOENT|EISDIR|ENOTDIR|EFBIG|EINVAL|ELOOP|ENAMETOOLONG)\b/;
 
 // Retry briefly: iCloud and other sync tools can hold a file for a moment.
@@ -674,7 +657,7 @@ async function openPath(path) {
     openInTab(file.text, { path, name: basename(path), fmt: file.fmt, mtime: file.mtime });
     focusEditor();
     addRecent(path);
-    if (file.encoding !== "utf-8") toast("This file isn\u2019t UTF-8. Check that it looks right before saving, because saving converts it.", ...DISMISS);
+    if (file.encoding === "windows-1252") toast("This file isn\u2019t UTF-8. Check that it looks right before saving, because saving converts it.", ...DISMISS);
     return true;
   } catch (e) {
     hideToast();
@@ -785,9 +768,10 @@ async function save(as = false) {
     if (tab === cur) flushEdits();
     const text = tab.text;
     showSaveStatus(tab, "Saving\u2026");
-    const mtime = await fs.write(path, encode(text, tab.fmt));
+    const file = encode(text, tab.fmt, tab.saved);
+    const mtime = await fs.write(path, file.text, file.fmt.encoding);
     const moved = path !== tab.path;
-    Object.assign(tab, { path, name: basename(path), saved: text, mtime, sample: false });
+    Object.assign(tab, { path, name: basename(path), saved: text, fmt: file.fmt, mtime, sample: false });
     // Relative pictures can be found now that the document has a folder.
     if (moved && tab === cur) canvas.redraw();
     addRecent(path);

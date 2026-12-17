@@ -61,7 +61,8 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply {
 
         case "write":
             let file = path("path"), text = args["text"] as? String ?? ""
-            return try await FileOps.inBackground(writes: true) { try FileOps.write(file, text: text) }
+            let encoding = args["encoding"] as? String ?? "utf-8"
+            return try await FileOps.inBackground(writes: true) { try FileOps.write(file, text: text, encoding: encoding) }
 
         case "rename":
             let file = path("path"), name = args["name"] as? String ?? ""

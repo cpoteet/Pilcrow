@@ -24,6 +24,8 @@ README.md is the user guide. Everything about the code is here.
   - `schema.js`, `editor.js`, `commands.js`: the canvas (ProseMirror).
   - `source-commands.js`: the toolbar's commands in the Markdown view (CodeMirror).
   - `app.js`: tabs, toolbar, views, outline, popovers, messages, saving.
+  - `encoding.js`: a file's bytes to text and back, keeping its encoding and
+    each line's ending.
   - `files.js`: the Files tab. `find.js`: find and replace, for both views.
   - `slash.js`: the menu that typing "/" opens. `clear.js`: Clear Formatting,
     one set of rules for both views.

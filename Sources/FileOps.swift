@@ -56,12 +56,19 @@ enum FileOps {
         }
     }
 
-    // Writes UTF-8 text; returns the new modification time. The text goes into
-    // a new file that then takes the old one's place, so a failure never leaves
-    // half a document, and the old one's tags, dates and permissions carry over.
-    static func write(_ path: String, text: String) throws -> Double {
+    // Writes text as UTF-8, or as "utf-16le" or "utf-16be"; returns the new
+    // modification time. The text goes into a new file that then takes the old
+    // one's place, so a failure never leaves half a document, and the old one's
+    // tags, dates and permissions carry over.
+    static func write(_ path: String, text: String, encoding: String = "utf-8") throws -> Double {
         let url = URL(fileURLWithPath: target(path))
-        let data = Data(text.utf8)
+        let data: Data
+        switch encoding {
+        case "utf-8": data = Data(text.utf8)
+        case "utf-16le": data = Data(text.utf16.flatMap { [UInt8($0 & 0xFF), UInt8($0 >> 8)] })
+        case "utf-16be": data = Data(text.utf16.flatMap { [UInt8($0 >> 8), UInt8($0 & 0xFF)] })
+        default: throw FileError("EINVAL: unknown encoding \(encoding)")
+        }
         let files = FileManager.default
         do {
             var isFolder: ObjCBool = false
