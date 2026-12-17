@@ -63,6 +63,8 @@ final class EditorController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
             NSApp.activate()
         }
 
+        store.onProblem = { [weak self] in self?.reportBackups() }
+
         window.title = "Pilcrow"
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
@@ -100,6 +102,7 @@ final class EditorController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
         // Typing goes straight into the document, not the title field.
         window.makeFirstResponder(webView)
         call("focus")
+        if store.problem != nil { reportBackups() }
         onReady?()
     }
 
@@ -128,6 +131,7 @@ final class EditorController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
     func run(_ action: String) { call("run", JS.string(action)) }
     func open(paths: [String]) { call("open", JS.array(paths)) }
     func activated() { call("activated") }
+    private func reportBackups() { call("backups", store.problem.map(JS.string) ?? "null") }
 
     // Settle the page's edits, then write every backup to disk. The page hands
     // over what it hasn't heard back about: those messages may still be on their
@@ -378,7 +382,9 @@ final class EditorController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
         webView.reload()
     }
 
-    func windowWillClose(_ notification: Notification) {
+    // Closing the window quits, and the window stays until that is settled.
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
         NSApp.terminate(nil)
+        return false
     }
 }

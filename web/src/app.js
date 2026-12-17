@@ -559,6 +559,16 @@ function toast(message, action, onAction, sticky) {
   if (!sticky) toastTimer = setTimeout(() => (el.hidden = true), action ? 8000 : 3500);
 }
 
+// Why tabs can't be backed up, for as long as they can't. null when they can.
+function showBackupProblem(message) {
+  const bar = $("#problem");
+  bar.hidden = !message;
+  if (!message) return;
+  logError("Backing up", "", message);
+  const why = { ENOSPC: " because the disk is full", EACCES: " because it isn\u2019t allowed to write to its own folder" }[errCode(message)] || "";
+  bar.textContent = `Pilcrow can\u2019t back up your work${why}. Save your documents before you quit.`;
+}
+
 const hideToast = () => {
   clearTimeout(toastTimer);
   $("#toast").hidden = true;
@@ -2416,6 +2426,8 @@ window.pilcrow = {
     saveTabList();
     return storage.unsent();
   },
+  // Backups stopped working, or work again (null).
+  backups: showBackupProblem,
   // The window came forward: look for changes made by other apps.
   activated: () => checkDisk(),
   // The window is up: put the cursor in the document.

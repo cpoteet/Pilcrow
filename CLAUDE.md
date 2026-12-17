@@ -82,7 +82,9 @@ notarization, stapling, and a Gatekeeper check of the unpacked zip.
 - The page has no localStorage: `StateStore` injects the saved state before the
   page loads and gets every change back through `storeSet`/`storeDrop`. State is
   one small file per key in `~/Library/Application Support/Pilcrow/State/`.
-- Quitting never prompts: every tab is backed up as you type.
+- Quitting never prompts, as every tab is backed up as you type, unless a backup
+  can't be written. `StateStore` then keeps trying, the page says so in
+  `#problem`, and quitting asks if there are changes it would lose.
   `applicationShouldTerminate` asks the page to flush, and the page returns what
   the app hasn't confirmed, since messages on their way would be lost.
 - A document is untrusted. Its HTML is shown as text, links are limited to web

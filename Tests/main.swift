@@ -158,6 +158,75 @@ try! files.createSymbolicLink(atPath: project + "/links/docs", withDestinationPa
 check(FileOps.holdsMarkdown(project + "/links"), "Markdown is found through a link")
 check(FileOps.holdsMarkdown(project + "/site", limit: 1), "a tree too big to search is kept")
 
+// Backups that can't be written are reported, kept track of and tried again.
+@MainActor
+func checkBackups() {
+    let folder = dir.appendingPathComponent("state")
+    let store = StateStore(directory: folder)
+    var reports: [String?] = []
+    store.onProblem = { reports.append(store.problem) }
+    func settle() {
+        store.waitForWrites()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+    }
+    store.set(key: "tabs", value: #"{"ids":["a","b","c","d"]}"#)
+    store.set(key: "tab.a", value: #"{"text":"same","saved":null,"name":"a.md","path":"/a.md"}"#)
+    store.set(key: "tab.b", value: #"{"text":"old","saved":"","name":"Untitled","path":null}"#)
+    settle()
+    check(reports.isEmpty && store.unsafeDocuments().isEmpty, "working backups report nothing")
+
+    try! files.setAttributes([.posixPermissions: 0o500], ofItemAtPath: folder.path)
+    store.set(key: "prefs", value: "{}")
+    settle()
+    check(reports.isEmpty && store.unsafeDocuments().isEmpty, "a preference that isn't saved loses no work")
+    store.set(key: "tab.a", value: #"{"text":"same","saved":null,"name":"a.md","path":"/a.md","sel":1}"#)
+    settle()
+    check(reports.count == 1 && reports[0] == "EACCES", "a backup that fails is reported, got \(reports)")
+    check(store.unsafeDocuments().isEmpty, "a saved document isn't at risk")
+    store.set(key: "tab.b", value: #"{"text":"new","saved":"","name":"Untitled","path":null}"#)
+    store.set(key: "tab.c", value: #"{"text":"","saved":"gone","name":"c.md","path":"/c.md"}"#)
+    store.set(key: "tab.d", value: #"{"text":" \n","saved":"","name":"Untitled","path":null}"#)
+    settle()
+    check(store.unsafeDocuments() == ["Untitled", "c.md"], "changes at risk are named, got \(store.unsafeDocuments())")
+    check(reports.count == 1, "one problem is reported once")
+    store.drop(key: "tab.b")
+    store.drop(key: "tab.c")
+    store.set(key: "tabs", value: #"{"ids":["a","d"]}"#)
+    check(store.unsafeDocuments().isEmpty, "a closed tab isn't at risk")
+    store.set(key: "tab.e", value: #"{"text":"\u00e9","saved":"e\u0301","name":"e.md","path":"/e.md"}"#)
+    store.set(key: "tabs", value: #"{"ids":["a","b","d","e"]}"#)
+    store.set(key: "tab.b", value: #"{"text":"new","saved":"","name":"Untitled","path":null}"#)
+    settle()
+    check(store.unsafeDocuments() == ["Untitled", "e.md"], "an accent stored another way is a change, got \(store.unsafeDocuments())")
+
+    try! files.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path)
+    check(store.unsafeDocuments().isEmpty, "quitting tries once more")
+    settle()
+    check(reports.count == 2 && reports[1] == nil, "working again is reported")
+    check(StateStore(directory: folder).value("tab.b")?.contains("new") == true, "what failed is on disk in the end")
+
+    // Only which tab is in front isn't saved: the tabs themselves are.
+    try! files.setAttributes([.posixPermissions: 0o500], ofItemAtPath: folder.path)
+    store.set(key: "tabs", value: #"{"ids":["a","b","d","e"],"active":"b"}"#)
+    check(store.unsafeDocuments().isEmpty, "backups in the list on disk are safe")
+    // The last backup that failed goes with its tab.
+    store.set(key: "tab.b", value: #"{"text":"newer","saved":"","name":"Untitled","path":null}"#)
+    settle()
+    check(store.problem == "EACCES", "a backup fails again")
+    store.drop(key: "tab.b")
+    try! files.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path)
+    store.set(key: "tabs", value: #"{"ids":["a","d","e"]}"#)
+    settle()
+    check(store.problem == nil, "closing the tab that failed clears the problem")
+
+    try! files.removeItem(at: folder)
+    store.set(key: "tab.a", value: #"{"text":"newer","saved":"","name":"a.md","path":"/a.md"}"#)
+    check(store.unsafeDocuments().isEmpty, "a folder that has gone is made again")
+    let again = StateStore(directory: folder)
+    check(again.value("tabs") != nil && again.value("tab.e") != nil && again.value("prefs") != nil, "with everything that was in it")
+}
+checkBackups()
+
 try? FileManager.default.removeItem(at: dir)
 
 if failures == 0 {

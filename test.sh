@@ -12,6 +12,7 @@ echo "▶ Swift tests"
 xcrun swiftc "${FLAGS[@]}" \
   "$ROOT/Sources/FileOps.swift" \
   "$ROOT/Sources/JSLiteral.swift" \
+  "$ROOT/Sources/StateStore.swift" \
   "$ROOT/Tests/main.swift" \
   -o "$OUT/CoreTests"
 "$OUT/CoreTests"

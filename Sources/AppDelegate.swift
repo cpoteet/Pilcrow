@@ -48,14 +48,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         controller?.activated()
     }
 
-    // Unsaved work is backed up as you type, so quitting never asks. The page
-    // gets a moment to settle its last edits first.
+    // Unsaved work is backed up as you type, so quitting doesn't ask, unless
+    // the backups can't be written. The page gets a moment to settle its last
+    // edits first.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard let controller, controller.isReady else { return .terminateNow }
         controller.flush {
-            NSApp.reply(toApplicationShouldTerminate: true)
+            let unsafe = controller.store.unsafeDocuments()
+            NSApp.reply(toApplicationShouldTerminate: unsafe.isEmpty || self.askToLose(unsafe))
         }
         return .terminateLater
+    }
+
+    private func askToLose(_ names: [String]) -> Bool {
+        controller?.showWindow()
+        let alert = NSAlert()
+        alert.alertStyle = .critical
+        alert.messageText = "Quit and lose your changes?"
+        let what = names.count == 1 ? "\u{201C}\(names[0])\u{201D}" : "\(names.count) documents"
+        alert.informativeText = "Pilcrow couldn\u{2019}t back up your changes to \(what). To keep them, go back and save first."
+        alert.addButton(withTitle: "Go Back")
+        alert.addButton(withTitle: "Quit Anyway").hasDestructiveAction = true
+        return alert.runModal() == .alertSecondButtonReturn
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
