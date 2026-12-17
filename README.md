@@ -57,7 +57,7 @@ Select some text and press ⌘K to add a link. For pictures, use the **Image** b
 
 ### Sharing
 
-The **Export** button makes a PDF, or a web page with your pictures built in. **Copy as Rich Text** is for pasting into an email or a word processor.
+The **Export** button makes a PDF, a Word document, or a web page with your pictures built in. In Word, headings, lists, footnotes and links are Word's own, so the document is easy to keep working on. **Copy as Rich Text** is for pasting into an email or a word processor.
 
 ### Your files stay yours
 

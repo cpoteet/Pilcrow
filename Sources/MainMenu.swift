@@ -45,6 +45,7 @@ enum MainMenu {
         action(file, "Save As\u{2026}", "saveAs", "s", [.command, .shift], target: target)
         file.addItem(.separator())
         action(file, "Export as PDF\u{2026}", "exportPDF", "", target: target)
+        action(file, "Export as Word\u{2026}", "exportWord", "", target: target)
         action(file, "Export as HTML\u{2026}", "exportHTML", "", target: target)
         file.addItem(.separator())
         let print = file.addItem(withTitle: "Print\u{2026}", action: #selector(EditorController.printDocument(_:)), keyEquivalent: "p")

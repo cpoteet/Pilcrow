@@ -82,6 +82,12 @@ const fromBase64 = (b64) => {
   return bytes;
 };
 
+const toBase64 = (bytes) => {
+  let bin = "";
+  for (let i = 0; i < bytes.length; i += 8192) bin += String.fromCharCode(...bytes.subarray(i, i + 8192));
+  return btoa(bin);
+};
+
 // Saves and renames that are under way.
 const changing = new Set();
 const change = (cmd, args) => {
@@ -113,6 +119,13 @@ export const fs = {
   // Writes text as UTF-8, or as "utf-16le" or "utf-16be"; returns the new
   // modification time.
   write: (path, text, encoding = "utf-8") => change("write", { path, text, encoding }),
+  writeBytes: (path, bytes) => change("write", { path, data: toBase64(bytes) }),
+  // A picture as one Word can show: { bytes, type, width, height }. from is its
+  // { path } or { url }.
+  picture: async (from) => {
+    const { data, ...rest } = await call("picture", from);
+    return { bytes: fromBase64(data), ...rest };
+  },
   // Renames a file within its folder; returns its new path.
   rename: (path, name) => change("rename", { path, name }),
   // A folder's subfolders and Markdown files: [{ name, path, folder }]
@@ -128,7 +141,7 @@ export const dialogs = {
   image: (dir) => call("imagePanel", { dir: dir || "" }),
   folder: (dir) => call("folderPanel", { dir: dir || "" }),
   // A path, or null. The panel itself asks before replacing a file. type is
-  // "pdf" or "html"; otherwise a Markdown or text file.
+  // "pdf", "html" or "docx"; otherwise a Markdown or text file.
   save: (title, name, dir, type = "") => call("savePanel", { title, name, dir: dir || "", type }),
 };
 

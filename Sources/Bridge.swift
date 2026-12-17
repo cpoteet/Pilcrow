@@ -60,9 +60,17 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply {
             return try await FileOps.inBackground { try FileOps.stat(file) }
 
         case "write":
-            let file = path("path"), text = args["text"] as? String ?? ""
+            let file = path("path")
+            if let bytes = args["data"] as? String {
+                guard let data = Data(base64Encoded: bytes) else { throw FileError("EINVAL: those aren\u{2019}t the bytes of a file") }
+                return try await FileOps.inBackground(writes: true) { try FileOps.write(file, data: data) }
+            }
+            let text = args["text"] as? String ?? ""
             let encoding = args["encoding"] as? String ?? "utf-8"
             return try await FileOps.inBackground(writes: true) { try FileOps.write(file, text: text, encoding: encoding) }
+
+        case "picture":
+            return try await Pictures.load(path: args["path"] as? String, url: args["url"] as? String)
 
         case "rename":
             let file = path("path"), name = args["name"] as? String ?? ""
@@ -135,6 +143,7 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply {
             switch args["type"] as? String {
             case "pdf": panel.allowedContentTypes = [.pdf]
             case "html": panel.allowedContentTypes = [.html]
+            case "docx": panel.allowedContentTypes = [UTType("org.openxmlformats.wordprocessingml.document") ?? .data]
             default:
                 panel.allowedContentTypes = FileOps.documentTypes
                 panel.allowsOtherFileTypes = true

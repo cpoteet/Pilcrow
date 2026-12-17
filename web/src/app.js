@@ -41,7 +41,7 @@ import { decode, encode } from "./encoding.js";
 import { createFiles } from "./files.js";
 import { createSlash } from "./slash.js";
 import { createFind } from "./find.js";
-import { toPage, toRichText } from "./export.js";
+import { safeLink, toPage, toRichText } from "./export.js";
 import SAMPLE from "./sample.md";
 
 // ---------------------------------------------------------------- helpers
@@ -886,7 +886,9 @@ async function renameFile(tab, name) {
 
 // ---------------------------------------------------------------- exporting
 
-// type: "pdf" or "html".
+const EXPORTS = { pdf: "PDF", html: "HTML", docx: "Word" };
+
+// type: "pdf", "html" or "docx".
 async function exportAs(type) {
   flushEdits();
   const tab = cur;
@@ -894,14 +896,20 @@ async function exportAs(type) {
   const title = stripExt(tab.name);
   let path = "";
   try {
-    path = await dialogs.save(`Export as ${type.toUpperCase()}`, `${title}.${type}`, tab.path ? dirname(tab.path) : storage.get("dir", ""), type);
+    path = await dialogs.save(`Export as ${EXPORTS[type]}`, `${title}.${type}`, tab.path ? dirname(tab.path) : storage.get("dir", ""), type);
     if (!path) return;
     // The menu bar works while the panel is up, so another tab may be showing.
     if (!tabs.includes(tab)) return;
     switchTab(tab);
     flushEdits();
     if (type === "html") await fs.write(path, await toPage(canvas.view.state.doc, title, prefs.font, portable(tab.path)));
-    else {
+    else if (type === "docx") {
+      // Another tab may be showing by the time the rest has loaded.
+      const { doc } = canvas.view.state;
+      const { toWord } = await import("./word.js");
+      const paper = /-(US|CA|MX|CL|CO|PH|VE)\b/i.test(navigator.language) ? "letter" : "a4";
+      await fs.writeBytes(path, await toWord(doc, { title, font: prefs.font, paper, ...forWord(tab.path) }));
+    } else {
       // Give pictures a few seconds to arrive rather than print "Loading…".
       const { text } = tab;
       for (let i = 0; i < 100 && $(".doc .img.wait"); i++) await new Promise((r) => setTimeout(r, 50));
@@ -915,6 +923,7 @@ async function exportAs(type) {
   }
 }
 
+const IMAGE_FILE = /\.(png|jpe?g|gif|webp|svg|hei[cf]|avif|bmp|tiff?|ico)$/i;
 const IMAGE_TYPES = { jpg: "jpeg", svg: "svg+xml", tif: "tiff", ico: "x-icon" };
 
 // How an exported page reaches what is on this Mac from any folder: pictures
@@ -923,7 +932,7 @@ const IMAGE_TYPES = { jpg: "jpeg", svg: "svg+xml", tif: "tiff", ico: "x-icon" };
 const portable = (docPath) => ({
   image: async (src) => {
     const path = localPath(src, docPath);
-    const ext = /\.(png|jpe?g|gif|webp|svg|hei[cf]|avif|bmp|tiff?|ico)$/i.exec(path || "")?.[1].toLowerCase();
+    const ext = IMAGE_FILE.exec(path || "")?.[1].toLowerCase();
     const file = ext && (await call("read", { path }).catch(() => null));
     return file ? `data:image/${IMAGE_TYPES[ext] || ext};base64,${file.data}${/#.*$/.exec(src)?.[0] || ""}` : null;
   },
@@ -932,6 +941,16 @@ const portable = (docPath) => ({
     if (!path || !(await fs.stat(path).catch(() => null))) return null;
     return new URL("file://" + path.split("/").map(encodeURIComponent).join("/")).href + (/[?#].*$/.exec(href)?.[0] || "");
   },
+});
+
+// The same for a Word file. The app makes every picture one that Word can show.
+const forWord = (docPath) => ({
+  picture: async (src) => {
+    const path = localPath(src, docPath);
+    const from = /^(https?:|data:image\/)/i.test(src) ? { url: src } : IMAGE_FILE.test(path || "") ? { path } : null;
+    return from && fs.picture(from).catch(() => null);
+  },
+  link: async (href) => (safeLink(href) ? (await portable(docPath).link(href)) || href : null),
 });
 
 function copyRichText() {
@@ -2177,6 +2196,7 @@ const actions = {
   saveAs: () => save(true),
   exportPDF: () => exportAs("pdf"),
   exportHTML: () => exportAs("html"),
+  exportWord: () => exportAs("docx"),
   copyMarkdown,
   copyRich: copyRichText,
   find: () => find.open(),
@@ -2253,6 +2273,7 @@ function buildActions() {
   button.onclick = () =>
     menuList(button, [
       ["Export as PDF\u2026", actions.exportPDF],
+      ["Export as Word\u2026", actions.exportWord],
       ["Export as HTML\u2026", actions.exportHTML],
       ["Copy as Rich Text", actions.copyRich],
     ]);

@@ -1,4 +1,6 @@
-import Foundation
+import AppKit
+import ImageIO
+import UniformTypeIdentifiers
 
 // Small checks of the native side. Run with ./test.sh.
 var failures = 0
@@ -242,6 +244,38 @@ func checkBackups() {
     check(again.value("tabs") != nil && again.value("tab.e") != nil && again.value("prefs") != nil, "with everything that was in it")
 }
 checkBackups()
+
+// Pictures for a Word file: what Word can show stays as it is, the rest is
+// converted, and a photo taken sideways is turned.
+@MainActor func checkPictures() {
+    func picture(_ type: UTType, orientation: Int = 1) -> Data {
+        let context = CGContext(
+            data: nil, width: 40, height: 20, bitsPerComponent: 8, bytesPerRow: 0,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue
+        )!
+        let out = NSMutableData()
+        let destination = CGImageDestinationCreateWithData(out, type.identifier as CFString, 1, nil)!
+        CGImageDestinationAddImage(destination, context.makeImage()!, [kCGImagePropertyOrientation: orientation] as CFDictionary)
+        CGImageDestinationFinalize(destination)
+        return out as Data
+    }
+    func result(_ data: Data) -> (type: String, width: Int, height: Int, data: Data)? {
+        guard let r = try? Pictures.convert(data) else { return nil }
+        return (r["type"] as! String, r["width"] as! Int, r["height"] as! Int, Data(base64Encoded: r["data"] as! String)!)
+    }
+    let png = picture(.png)
+    check(result(png).map { $0.type == "png" && $0.data == png && $0.width == 40 } == true, "a PNG stays as it is")
+    check(result(picture(.tiff))?.type == "png", "a TIFF becomes a PNG")
+    check(result(picture(.heic))?.type == "jpeg", "a HEIC photo becomes a JPEG")
+    let turned = result(picture(.jpeg, orientation: 6))
+    check(turned?.type == "jpeg" && turned?.width == 20 && turned?.height == 40, "a photo is turned the right way up")
+    let svg = result(Data(#"<svg xmlns="http://www.w3.org/2000/svg" width="30" height="10"><rect width="30" height="10"/></svg>"#.utf8))
+    check(svg?.type == "png" && svg?.width == 30 && svg?.height == 10, "an SVG is drawn as a PNG")
+    check(result(Data("not a picture".utf8)) == nil, "anything else is refused")
+    let pdf = NSView(frame: NSRect(x: 0, y: 0, width: 20, height: 20))
+    check(result(pdf.dataWithPDF(inside: pdf.bounds)) == nil, "a PDF isn't a picture")
+}
+checkPictures()
 
 try? FileManager.default.removeItem(at: dir)
 

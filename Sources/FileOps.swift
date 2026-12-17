@@ -61,7 +61,6 @@ enum FileOps {
     // one's place, so a failure never leaves half a document, and the old one's
     // tags, dates and permissions carry over.
     static func write(_ path: String, text: String, encoding: String = "utf-8") throws -> Double {
-        let url = URL(fileURLWithPath: target(path))
         let data: Data
         switch encoding {
         case "utf-8": data = Data(text.utf8)
@@ -69,6 +68,11 @@ enum FileOps {
         case "utf-16be": data = Data(text.utf16.flatMap { [UInt8($0 >> 8), UInt8($0 & 0xFF)] })
         default: throw FileError("EINVAL: unknown encoding \(encoding)")
         }
+        return try write(path, data: data)
+    }
+
+    static func write(_ path: String, data: Data) throws -> Double {
+        let url = URL(fileURLWithPath: target(path))
         let files = FileManager.default
         do {
             var isFolder: ObjCBool = false

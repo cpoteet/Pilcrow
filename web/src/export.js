@@ -9,7 +9,7 @@ const serializer = DOMSerializer.fromSchema(schema);
 const unwrap = (node) => node.replaceWith(...node.childNodes);
 
 // Web, mail and relative addresses work outside Pilcrow; scripts must not.
-const safeLink = (href) => {
+export const safeLink = (href) => {
   try {
     return /^(https?|mailto|file):$/.test(new URL(href, "https://relative.invalid/").protocol);
   } catch {

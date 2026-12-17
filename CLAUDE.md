@@ -18,6 +18,7 @@ README.md is the user guide. Everything about the code is here.
     once a day while open. The page shows it in the status bar until that version
     is dismissed.
   - `StateStore.swift`: preferences, recent files and tab backups.
+  - `Pictures.swift`: a document's pictures as PNG, JPEG or GIF, for a Word file.
   - `SchemeHandler.swift`: serves the page at `pilcrow://app/` and pictures on
     disk at `pilcrow://file/`.
   - `MainMenu.swift`: the menu bar. Most items run a named action in the page.
@@ -41,10 +42,12 @@ README.md is the user guide. Everything about the code is here.
     that is sized in pixels uses `calc(n*var(--px))`.
   - `typing.js`: keeps smart quotes, replacements and spell checking out of code.
   - `export.js`, `export.css`: exported HTML and rich text.
+  - `word.js`: exported Word files, written from the document itself. Nothing but
+    Word itself shows whether a change there is right, so open the file in Word.
   - `native.js`: the page's side of the bridge, and saved state.
 - `Resources/web/` is what ships: `index.html` (markup and styles), fonts, and
-  `app.js`, `source-view.js`, `chunk.js` (what those two share) and `parser.js`,
-  which are built from `web/src/` and committed.
+  `app.js`, `source-view.js`, `chunk.js` (what those two share), `word.js` and
+  `parser.js`, which are built from `web/src/` and committed.
 - `Tests/main.swift` checks the Swift side; `web/test/` the Markdown engine.
 
 ## Build and test
@@ -72,6 +75,8 @@ README.md is the user guide. Everything about the code is here.
 an Apple silicon build, a Developer ID signature with the hardened runtime,
 notarization, stapling, and a Gatekeeper check of the unpacked zip.
 
+- Before any version bump, open the finished build from `dist/` for the owner to
+  try, and wait for their OK.
 - The version is in `Resources/Info.plist`, twice: `CFBundleShortVersionString`
   and `CFBundleVersion` are always the same.
 - It needs the Developer ID certificate and a notarytool login in the keychain.
