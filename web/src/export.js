@@ -2,6 +2,7 @@
 import { DOMSerializer } from "prosemirror-model";
 import { schema } from "./schema.js";
 import { lowlight } from "./editor.js";
+import { linkFootnotes } from "./footnotes.js";
 import CSS from "./export.css";
 
 const serializer = DOMSerializer.fromSchema(schema);
@@ -80,6 +81,7 @@ export async function toPage(doc, title, font, local) {
     item.removeAttribute("data-checked");
     item.prepend(box);
   }
+  linkFootnotes(page, main);
   page.title = title;
   const meta = (attributes) => {
     const node = page.createElement("meta");

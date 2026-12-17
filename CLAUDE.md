@@ -43,6 +43,7 @@ README.md is the user guide. Everything about the code is here.
   - `zoom.js`: pinching the canvas. It sets `--zoom`, so anything on the page
     that is sized in pixels uses `calc(n*var(--px))`.
   - `typing.js`: keeps smart quotes, replacements and spell checking out of code.
+  - `footnotes.js`: the links between a footnote's number and its note.
   - `export.js`, `export.css`: exported HTML and rich text.
   - `word.js`: exported Word files, written from the document itself. Nothing but
     Word itself shows whether a change there is right, so open the file in Word.
@@ -54,9 +55,10 @@ README.md is the user guide. Everything about the code is here.
 
 ## Build and test
 
-- `./build.sh` (zsh) builds `dist/Pilcrow.app`, signs it ad hoc and opens it. It
-  closes a copy that is running from there. `PILCROW_BUILD_ONLY=1` skips the
-  launch, `PILCROW_DEBUG=1` makes the page inspectable in Safari's Develop menu,
+- `./build.sh` (zsh) builds `dist/Pilcrow.app`, signs it with the Developer ID in
+  the keychain (ad hoc without one) and opens it. It closes a copy that is
+  running from there. `PILCROW_BUILD_ONLY=1` skips the launch, `PILCROW_DEBUG=1`
+  makes the page inspectable in Safari's Develop menu, and
   `PILCROW_APP=/path/Pilcrow.app` builds somewhere else.
 - `./install.sh` builds and copies it to /Applications. That is the copy the owner
   uses, so only run it when they say to. Builds for them to try stay in `dist/`.

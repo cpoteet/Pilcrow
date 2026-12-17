@@ -62,7 +62,8 @@ enum MainMenu {
         action(edit, "Copy Markdown", "copyMarkdown", "", target: target)
         action(edit, "Copy as Rich Text", "copyRich", "", target: target)
         edit.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
-        let plain = edit.addItem(withTitle: "Paste as Plain Text", action: #selector(NSTextView.pasteAsPlainText(_:)), keyEquivalent: "v")
+        let plain = edit.addItem(withTitle: "Paste as Plain Text", action: #selector(EditorController.pastePlain(_:)), keyEquivalent: "v")
+        plain.target = target
         plain.keyEquivalentModifierMask = [.command, .option, .shift]
         edit.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
         edit.addItem(.separator())

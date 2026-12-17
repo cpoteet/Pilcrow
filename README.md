@@ -31,6 +31,8 @@ The toolbar has headings, lists, links, tables, code and the rest. Rest the poin
 
 You can also type `/` on an empty line, or after a space, and pick what you want from the menu. Keep typing to narrow it down, as in `/table` or `/todo`. If you already know Markdown, just type it: `## ` starts a heading, and `**bold**` turns bold.
 
+Click a footnote's number to go to its note, and the arrow after the note to come back. Rest the pointer on the number to read the note where you are.
+
 ### The page
 
 Pinch on the trackpad to zoom in or out. **Aa** at the bottom of the window sets the typeface and how wide the lines are. Click the word count for characters, sentences, and reading and speaking time.

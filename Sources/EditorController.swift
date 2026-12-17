@@ -210,6 +210,16 @@ final class EditorController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
         run("clearRecents")
     }
 
+    // The page can't tell this paste from another, so it is told first. A name
+    // field in a panel takes it as usual.
+    @objc func pastePlain(_ sender: Any?) {
+        let paste = #selector(NSTextView.pasteAsPlainText(_:))
+        if window.attachedSheet != nil { NSApp.sendAction(paste, to: nil, from: sender); return }
+        webView.evaluateJavaScript("window.pilcrow && void pilcrow.plainPaste()") { [webView] _, _ in
+            MainActor.assumeIsolated { _ = NSApp.sendAction(paste, to: webView, from: nil) }
+        }
+    }
+
     @objc func makeDefaultApp(_ sender: Any?) {
         run("makeDefault")
     }

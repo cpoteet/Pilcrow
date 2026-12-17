@@ -61,8 +61,11 @@ for size in 16 32 128 256 512; do
 done
 iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/Pilcrow.icns"
 
-SIGN=(--force --sign "${PILCROW_SIGNING_IDENTITY:--}")
-[[ "${PILCROW_RELEASE:-0}" == "1" ]] && SIGN+=(--options runtime --timestamp)
+# macOS remembers what an app may open by its signature. An ad hoc one is new with
+# every build, and macOS asks again, so use a Developer ID when there is one.
+IDENTITY="${PILCROW_SIGNING_IDENTITY:-$(security find-identity -v -p codesigning | sed -n 's/.*"\(Developer ID Application: .*\)"/\1/p' | head -1)}"
+SIGN=(--force --sign "${IDENTITY:--}")
+if [[ "${PILCROW_RELEASE:-0}" == "1" ]]; then SIGN+=(--options runtime --timestamp); else SIGN+=(--timestamp=none); fi
 codesign "${SIGN[@]}" "$APP" >/dev/null
 
 if [[ -n "${PILCROW_APP:-}" ]]; then

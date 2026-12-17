@@ -32,6 +32,7 @@ import {
 } from "./commands.js";
 import { clearSource, wrapSelection, setLinePrefix, insertBlockText, insertDivider, markdownTable, insertFootnoteText } from "./source-commands.js";
 import { countWords, countAll } from "./counts.js";
+import { noteKey } from "./footnotes.js";
 import { createZoom, clampZoom } from "./zoom.js";
 import { icons } from "./icons.js";
 import { $, h } from "./dom.js";
@@ -923,8 +924,17 @@ async function exportAs(type) {
       // Give pictures a few seconds to arrive rather than print "Loading…".
       const { text } = tab;
       for (let i = 0; i < 100 && $(".doc .img.wait"); i++) await new Promise((r) => setTimeout(r, 50));
-      if (cur !== tab || tab.text !== text) return toast("The document changed, so the PDF wasn\u2019t made.");
-      await call("exportPDF", { path });
+      const changed = () => cur !== tab || tab.text !== text;
+      if (!changed() && $(".doc .img.wait")) {
+        const answer = await ask("Some pictures haven\u2019t loaded", "The PDF would say \u201CLoading\u2026\u201D where they go. You can cancel and try again in a moment.", [
+          ["anyway", "Export without them"],
+          ["cancel", "Cancel", true],
+        ]);
+        if (answer !== "anyway") return;
+      }
+      if (changed()) return toast("The document changed, so the PDF wasn\u2019t made.");
+      document.documentElement.dataset.pdf = "";
+      await call("exportPDF", { path }).finally(() => delete document.documentElement.dataset.pdf);
     }
     toastWhere("Exported", path);
   } catch (e) {
@@ -1764,23 +1774,76 @@ function paintOutline() {
   markOutline();
 }
 
+const calm = matchMedia("(prefers-reduced-motion:reduce)");
+
+// Put the cursor at a place on the canvas and glide to it. find() gives the element
+// to bring to that far below the top.
+function glideTo(pos, find, below) {
+  const { view } = canvas;
+  const desk = $("#desk");
+  const { scrollTop, scrollLeft } = desk;
+  scrollLead = "canvas";
+  view.dispatch(view.state.tr.setSelection(TextSelection.near(view.state.doc.resolve(pos), -1)));
+  // WebKit shows where the cursor was when the canvas gets the focus back,
+  // whatever it is told, so do that first and come back.
+  view.focus();
+  desk.scrollTo(scrollLeft, scrollTop);
+  const at = find().getBoundingClientRect();
+  const r = desk.getBoundingClientRect();
+  const aside = at.left < r.left || at.left > r.right - 60;
+  // Drawing a long document on the way would be slow. See CLAUDE.md.
+  const behavior = calm.matches || view.state.doc.childCount > 1000 ? "instant" : "smooth";
+  desk.scrollTo({ top: scrollTop + at.top - r.top - below, left: scrollLeft + (aside ? at.left - r.left - 28 : 0), behavior });
+}
+
+// The number last followed to a note, which its arrow goes back to.
+let cameFrom = null;
+
+// el: a footnote's number in the text, or the arrow after its note.
+function openFootnote(el) {
+  const { view } = canvas;
+  const named = (selector, name, label) => [...view.dom.querySelectorAll(selector)].find((x) => noteKey(x.dataset[name]) === noteKey(label));
+  let target;
+  let pos;
+  if (el.matches(".fr")) {
+    cameFrom = el;
+    target = named(".fn", "fn", el.dataset.fr);
+    if (!target) return;
+    const text = target.querySelector(":scope>div");
+    pos = view.posAtDOM(text, text.childNodes.length);
+  } else {
+    const label = el.closest(".fn").dataset.fn;
+    const here = cameFrom?.isConnected && noteKey(cameFrom.dataset.fr) === noteKey(label);
+    target = here ? cameFrom : named(".fr", "fr", label);
+    if (!target) return;
+    pos = view.posAtDOM(target.parentNode, [...target.parentNode.childNodes].indexOf(target) + 1);
+  }
+  glideTo(pos, () => target, $("#desk").clientHeight / 3);
+  target.animate([{ backgroundColor: "var(--accentwash)" }, { backgroundColor: "transparent" }], { duration: 1600, easing: "ease-in" });
+}
+
+// The note itself, where the pointer rests on its number.
+function showNote(e) {
+  const mark = e.target.closest?.(".fr");
+  if (!mark || mark.onpointerenter) return;
+  const text = () => {
+    const note = [...canvas.view.dom.querySelectorAll(".fn")].find((x) => noteKey(x.dataset.fn) === noteKey(mark.dataset.fr));
+    const words = note?.querySelector(":scope>div").innerText.trim();
+    return words && h("span", { className: "note", textContent: words.length > 300 ? words.slice(0, 300).trimEnd() + "\u2026" : words });
+  };
+  const place = (r, tip) => [(r.left + r.right - tip.offsetWidth) / 2, r.bottom + 8 + tip.offsetHeight > innerHeight ? r.top - tip.offsetHeight - 8 : r.bottom + 8];
+  attachTextTip(mark, text, place, 280);
+  mark.onpointerenter();
+}
+
 function jumpToHeading(i) {
   flushEdits();
   const target = headings[i];
   if (!target) return;
   scrollLead = prefs.view === "markdown" ? "source" : "canvas";
   if (prefs.view !== "markdown") {
-    const view = canvas.view;
-    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, target.pos + 1 + view.state.doc.nodeAt(target.pos).content.size)));
-    // Before scrolling: WebKit shows where the cursor was when the canvas gets
-    // the focus back, whatever it is told.
-    view.focus();
-    const desk = $("#desk");
-    const dom = view.nodeDOM(target.pos);
-    const at = dom.getBoundingClientRect();
-    const r = desk.getBoundingClientRect();
-    desk.scrollTop += at.top - r.top - 28;
-    if (at.left < r.left || at.left > r.right - 60) desk.scrollLeft += at.left - r.left - 28;
+    const { doc } = canvas.view.state;
+    glideTo(target.pos + 1 + doc.nodeAt(target.pos).content.size, () => canvas.view.nodeDOM(target.pos), 28);
   }
   if (prefs.view !== "canvas") {
     const offsets = headingOffsets(true);
@@ -2361,6 +2424,10 @@ canvas = createEditor($("#sheet"), {
     const safe = safeHref(href);
     if (safe) openURL(safe);
   },
+  openFootnote: (el) => {
+    hideTip();
+    openFootnote(el);
+  },
   onSelect: (docChanged) => {
     if (!canvas || !find) return;
     if (docChanged) {
@@ -2425,6 +2492,7 @@ canvas.view.dom.addEventListener("focus", () => {
   paintToolbar();
   paintBubble();
 });
+canvas.view.dom.addEventListener("pointerover", showNote);
 canvas.view.dom.addEventListener("blur", () => setTimeout(paintBubble, 50));
 $("#desk").addEventListener(
   "scroll",
@@ -2638,6 +2706,8 @@ window.pilcrow = {
       else canvas.view.dispatch(canvas.view.state.tr.scrollIntoView());
     });
   },
+  // The paste that follows is Paste as Plain Text.
+  plainPaste: () => canvas.plainPaste(),
   // Files came, went or were renamed in these folders.
   folderChanged: (paths) => files.changed(paths),
   // Files are being dragged over the window.

@@ -15,6 +15,7 @@ import { createParser } from "prosemirror-highlight/lowlight";
 import { createLowlight, common } from "lowlight";
 import { schema, nodes, marks } from "./schema.js";
 import { SourceStep, keepText } from "./source-step.js";
+import { markId, noteId, toNote, toText } from "./footnotes.js";
 import { parseMarkdown, parsePasted, sliceToMarkdown, looksLikeMarkdown } from "./markdown.js";
 import { refuseInCode } from "./typing.js";
 import {
@@ -279,6 +280,22 @@ const uncheckedView = (node) => {
   return { dom, contentDOM };
 };
 
+// Drawn as the schema says, with links between number and note.
+const footnoteMarkView = (node) => {
+  const { dom } = DOMSerializer.renderSpec(document, node.type.spec.toDOM(node));
+  dom.id = markId(node.attrs.label);
+  dom.replaceChildren(toNote(document, node.attrs.label));
+  return { dom };
+};
+const footnoteView = (node) => {
+  const { dom, contentDOM } = DOMSerializer.renderSpec(document, node.type.spec.toDOM(node));
+  dom.id = noteId(node.attrs.label);
+  const back = toText(document, node.attrs.label);
+  back.contentEditable = "false";
+  dom.append(back);
+  return { dom, contentDOM };
+};
+
 const highlight = createHighlightPlugin({
   parser: createParser({
     highlight: (lang, code) => (lowlight.registered(lang) ? lowlight.highlight(lang, code) : { children: [] }),
@@ -309,7 +326,10 @@ const backspace = (state, dispatch) => {
   return quote && $cursor.pos === quote.start + 1 ? lift(state, dispatch) : false;
 };
 
-export function createEditor(mount, { onChange, onSelect, resolveImage, style, shortcuts, openLink, copyText, plugins: first }) {
+// What a picture or a tag in the text is as plain text.
+const shown = (leaf) => leaf.type.spec.leafText?.(leaf) || leaf.attrs.value || leaf.attrs.alt || "";
+
+export function createEditor(mount, { onChange, onSelect, resolveImage, style, shortcuts, openLink, openFootnote, copyText, plugins: first }) {
   const plugins = [
     ...first,
     rules,
@@ -339,9 +359,16 @@ export function createEditor(mount, { onChange, onSelect, resolveImage, style, s
     image: (node) => new ImageView(node),
     html_block: uncheckedView,
     frontmatter: uncheckedView,
+    footnote_ref: footnoteMarkView,
+    footnote_def: footnoteView,
   });
   const makeState = (doc) => EditorState.create({ doc, plugins });
 
+  // What was last copied here, for pasting it without the Markdown.
+  let copied = null;
+  // When the menu bar last asked for a plain paste. ProseMirror goes by the Shift
+  // key, which isn't down when the menu item is clicked.
+  let plainAt = 0;
   const view = new EditorView(mount, {
     state: makeState(parseMarkdown("").doc),
     attributes: {
@@ -353,9 +380,15 @@ export function createEditor(mount, { onChange, onSelect, resolveImage, style, s
     },
     nodeViews: nodeViews(),
     markViews: { code: uncheckedView },
-    clipboardTextSerializer: (slice) => sliceToMarkdown(slice.content, style()),
+    clipboardTextSerializer: ({ content }) => {
+      copied = { content, markdown: sliceToMarkdown(content, style()) };
+      return copied.markdown;
+    },
     clipboardTextParser: (text, _$context, plain) => {
       text = text.replace(/\r\n?/g, "\n");
+      plain ||= Date.now() - plainAt < 1000;
+      plainAt = 0;
+      if (plain && text === copied?.markdown) text = copied.content.textBetween(0, copied.content.size, "\n", shown) || text;
       if (plain || !looksLikeMarkdown(text)) {
         const paras = text.split(/\n+/).map((line) => nodes.paragraph.create(null, line ? schema.text(line) : null));
         return new Slice(
@@ -395,7 +428,10 @@ export function createEditor(mount, { onChange, onSelect, resolveImage, style, s
         const a = event.target.closest?.("a");
         if (a) {
           event.preventDefault();
-          if (event.metaKey || event.ctrlKey) openLink(a.dataset.href);
+          const footnote = a.closest(".fr,.fnb");
+          if (footnote) openFootnote(footnote);
+          else if (event.metaKey || event.ctrlKey) openLink(a.dataset.href);
+          return !!footnote;
         }
         return false;
       },
@@ -452,6 +488,7 @@ export function createEditor(mount, { onChange, onSelect, resolveImage, style, s
       else view.dispatch(tr);
       step.settle();
     },
+    plainPaste: () => (plainAt = Date.now()),
     redraw: () => view.setProps({ nodeViews: nodeViews() }),
     run: (command) => {
       if (command !== undo && command !== redo) view.dispatch(closeHistory(view.state.tr));
