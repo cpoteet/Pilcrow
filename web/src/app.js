@@ -22,7 +22,9 @@ import { markdown as markdownLanguage } from "@codemirror/lang-markdown";
 import { tags } from "@lezer/highlight";
 
 import { schema, nodes, safeHref } from "./schema.js";
-import { parseMarkdown, parseMdast, serializeDoc } from "./markdown.js";
+import { parseMarkdown, findStarts, serializeDoc } from "./markdown.js";
+import { parseMdast } from "./mdast.js";
+import { isLong, parseInBackground } from "./background.js";
 import { createEditor, lowlight } from "./editor.js";
 import {
   ancestor,
@@ -175,21 +177,25 @@ function syncSource() {
 function onSourceChange() {
   cur.text = source.state.doc.toString();
   clearTimeout(sourceTimer);
-  sourceTimer = setTimeout(sourceToCanvas, 140);
+  const timer = (sourceTimer = setTimeout(async () => {
+    const tree = await parseInBackground(cur.text, "edit");
+    // Unless there was another edit, or something couldn't wait for this one.
+    if (sourceTimer === timer) sourceToCanvas(tree);
+  }, 140));
   afterTextChange();
 }
 
-function sourceToCanvas() {
+function sourceToCanvas(tree) {
   if (!sourceTimer) return;
   clearTimeout(sourceTimer);
   sourceTimer = 0;
   try {
-    const parsed = parseMarkdown(cur.text);
+    const parsed = parseMarkdown(cur.text, tree);
+    starts = { tab: cur, text: cur.text, ...parsed.gen.starts };
     if (cur.broken) canvas.load(parsed.doc);
     else canvas.replace(parsed.doc);
     cur.gen = parsed.gen;
     cur.broken = false;
-    offsetCache = { text: cur.text, list: parsed.gen.headings };
     followCursor();
   } catch (e) {
     showBroken(e);
@@ -216,11 +222,12 @@ function showBroken(e) {
   );
 }
 
-function loadCanvas(text) {
+function loadCanvas(text, tree) {
   cur.broken = false;
   try {
-    const parsed = parseMarkdown(text);
+    const parsed = parseMarkdown(text, tree);
     cur.gen = parsed.gen;
+    starts = { tab: cur, text: cur.text, ...parsed.gen.starts };
     canvas.load(parsed.doc);
   } catch (e) {
     showBroken(e);
@@ -296,7 +303,7 @@ function savedWhere() {
 }
 
 // Put new text in the current tab, as if just opened.
-function resetTab(text, props = {}) {
+function resetTab(text, { tree, ...props } = {}) {
   closeMenu();
   clearTimeout(canvasTimer);
   clearTimeout(sourceTimer);
@@ -307,7 +314,7 @@ function resetTab(text, props = {}) {
     props,
   );
   imageCache.clear();
-  loadCanvas(text);
+  loadCanvas(text, tree);
   source.setState(sourceState(text));
   $("#desk").scrollTo(0, 0);
   paintState();
@@ -639,7 +646,17 @@ async function retry(fn, onSlow, delays = [150, 300, 600, 1000, 1500, 2000]) {
   }
 }
 
-const readFile = (path, onSlow) =>
+const isBinary = (text) => text.includes("\0");
+
+// tree: see parseInBackground. onLong is called when that will take a while.
+async function readFile(path, onSlow, onLong) {
+  const file = await readText(path, onSlow);
+  if (!isLong(file.text) || isBinary(file.text)) return file;
+  onLong?.();
+  return { ...file, tree: await parseInBackground(file.text) };
+}
+
+const readText = (path, onSlow) =>
   retry(async () => {
     const info = await fs.stat(path);
     if (info.isDirectory) throw new Error("EISDIR: that is a folder");
@@ -659,14 +676,15 @@ async function openPath(path) {
     return true;
   }
   try {
-    const file = await readFile(path, () => toast(`Waiting for macOS to hand over \u201C${shortName(path)}\u201D\u2026`, null, null, true));
+    const say = (what) => () => toast(`${what} \u201C${shortName(path)}\u201D\u2026`, null, null, true);
+    const file = await readFile(path, say("Waiting for macOS to hand over"), say("Opening"));
     hideToast();
-    if (/\0/.test(file.text)) {
+    if (isBinary(file.text)) {
       toast(`\u201C${shortName(path)}\u201D isn\u2019t a text file.`);
       return false;
     }
     flushEdits();
-    openInTab(file.text, { path, name: basename(path), fmt: file.fmt, mtime: file.mtime });
+    openInTab(file.text, { path, name: basename(path), fmt: file.fmt, mtime: file.mtime, tree: file.tree });
     focusEditor();
     addRecent(path);
     if (file.encoding === "windows-1252") toast("This file isn\u2019t UTF-8. Check that it looks right before saving, because saving converts it.", ...DISMISS);
@@ -763,9 +781,15 @@ async function save(as = false) {
           ],
         );
         if (answer === "reload") {
+          const { text } = tab;
           const file = await readFile(tab.path);
           switchTab(tab);
-          resetTab(file.text, { path: tab.path, name: tab.name, fmt: file.fmt, mtime: file.mtime });
+          flushEdits();
+          if (tab.text !== text) {
+            toast("You made more changes meanwhile, so your version was kept.", ...DISMISS);
+            return false;
+          }
+          resetTab(file.text, { path: tab.path, name: tab.name, fmt: file.fmt, mtime: file.mtime, tree: file.tree });
           return false;
         }
         if (answer !== "over") return false;
@@ -949,7 +973,7 @@ async function checkDisk() {
     return backup();
   }
   const top = $("#desk").scrollTop;
-  resetTab(file.text, { path, name: tab.name, fmt: file.fmt, mtime: file.mtime });
+  resetTab(file.text, { path, name: tab.name, fmt: file.fmt, mtime: file.mtime, tree: file.tree });
   $("#desk").scrollTop = top;
   toast("Updated with changes made outside Pilcrow");
 }
@@ -1703,7 +1727,7 @@ function jumpToHeading(i) {
     view.focus();
   }
   if (prefs.view !== "canvas") {
-    const offsets = headingOffsets();
+    const offsets = headingOffsets(true);
     if (offsets[i] != null) {
       source.dispatch({
         selection: { anchor: offsets[i] },
@@ -1719,10 +1743,9 @@ function jumpToHeading(i) {
 
 // Where each heading starts in the Markdown. While you type there, the places
 // from before do until the canvas catches up, which finds them again.
-let offsetCache = { list: [] };
-function headingOffsets() {
-  if (offsetCache.text !== cur.text && !sourceTimer) offsetCache = { text: cur.text, list: parseMarkdown(cur.text).gen.headings };
-  return offsetCache.list;
+function headingOffsets(now = false) {
+  if (now || !sourceTimer) startsNow(now);
+  return starts.tab === cur ? starts.headings : [];
 }
 
 // The outline follows the cursor until you scroll, and then what is in view.
@@ -1828,35 +1851,61 @@ function countWords() {
 const scrollers = { canvas: () => $("#desk"), source: () => source.scrollDOM };
 let scrollLead = "canvas";
 let anchorCache = { list: [] };
+
+// Where headings and blocks start in the Markdown: see findStarts.
+let starts = { tab: null, text: "", headings: [], blocks: [] };
+let startsWanted = null;
+
+// Bring that up to date. For a long document it takes a while, and is false
+// until then, unless told to wait: the places from before will have to do.
+function startsNow(wait = false) {
+  const tab = cur;
+  const { text } = tab;
+  if (starts.tab === tab && starts.text === text) return true;
+  if (wait || !isLong(text)) starts = { tab, text, ...findStarts(parseMdast(text)) };
+  else if (startsWanted !== text) {
+    startsWanted = text;
+    parseInBackground(text, "starts").then((tree) => {
+      if (startsWanted !== text) return;
+      startsWanted = null;
+      if (tree) starts = { tab, text, ...findStarts(tree) };
+    });
+  }
+  return starts.tab === tab && starts.text === text;
+}
 let leadFrame = 0;
 let followFrame = 0;
 let scrollGen = 0;
 
-// Pairs of (offset in the Markdown, element on the canvas) for each block.
+// Pairs of (offset in the Markdown, position on the canvas) for each block.
 function anchors() {
   const doc = canvas.view.state.doc;
   if (anchorCache.text === cur.text && anchorCache.d === doc) return anchorCache.list;
+  if (!startsNow()) return anchorCache.tab === cur ? anchorCache.list : [];
   const list = [];
-  const add = (offset, pos) => {
-    const dom = canvas.view.nodeDOM(pos);
-    if (dom?.getBoundingClientRect) list.push({ off: offset, dom });
-  };
-  const walk = (mdChildren, parent, base) => {
+  const walk = (md, parent, base) => {
     const pmChildren = [];
     parent.forEach((child, offset) => {
       if (!(parent === doc && child.type === nodes.paragraph && !child.content.size)) pmChildren.push([child, base + offset]);
     });
-    const md = (mdChildren || []).filter((c) => c.type !== "definition");
     if (md.length !== pmChildren.length) return;
-    md.forEach((c, i) => {
+    md.forEach(([offset, inner], i) => {
       const [child, pos] = pmChildren[i];
-      add(c.position.start.offset, pos);
-      if (c.children && /^(list|listItem|blockquote|table)$/.test(c.type)) walk(c.children, child, pos + 1);
+      list.push({ off: offset, pos });
+      if (inner) walk(inner, child, pos + 1);
     });
   };
-  walk(parseMdast(cur.text).children, doc, 0);
-  anchorCache = { text: cur.text, d: doc, list };
+  walk(starts.blocks, doc, 0);
+  anchorCache = { tab: cur, text: cur.text, d: doc, list };
   return list;
+}
+
+// Finding an element takes time in a long document, so only when it is needed.
+function blockTop({ pos }) {
+  const { view } = canvas;
+  const at = Math.min(pos, view.state.doc.content.size);
+  const dom = view.nodeDOM(at) || view.domAtPos(at).node;
+  return (dom.getBoundingClientRect ? dom : dom.parentElement).getBoundingClientRect().top;
 }
 
 function anchorTop(side, i, list) {
@@ -1866,7 +1915,7 @@ function anchorTop(side, i, list) {
   const origin = el.getBoundingClientRect().top - el.scrollTop;
   return (
     (side === "canvas"
-      ? list[i].dom.getBoundingClientRect().top
+      ? blockTop(list[i])
       : source.documentTop + source.lineBlockAt(Math.min(list[i].off, source.state.doc.length)).top) - origin
   );
 }
@@ -1973,7 +2022,9 @@ function tuckSidebar() {
   }
 }
 
-function applyPrefs() {
+const applyPrefs = () => canvas.redrawing(paintPrefs);
+
+function paintPrefs() {
   document.body.dataset.mode = prefs.view;
   $("#side").hidden = !prefs.sidebar;
   $("#sidebar").setAttribute("aria-pressed", prefs.sidebar);
@@ -2226,7 +2277,7 @@ zoom = createZoom({
   sheet: $("#sheet"),
   apply: (value) => {
     prefs.zoom = value;
-    document.documentElement.style.setProperty("--zoom", value);
+    canvas.redrawing(() => document.documentElement.style.setProperty("--zoom", value));
   },
   onStart: () => {
     closeMenu();

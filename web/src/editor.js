@@ -406,16 +406,33 @@ export function createEditor(mount, { onChange, onSelect, resolveImage, style, s
     },
   });
 
+  // With a cursor on the page, WebKit takes time for each block it draws that
+  // grows with the document: 29 seconds for 8 MB, or 1 without. See CLAUDE.md.
+  const withoutCursor = (draw) => {
+    const selection = getSelection();
+    const { anchorNode, anchorOffset, focusNode, focusOffset } = selection;
+    selection.removeAllRanges();
+    const result = draw();
+    view.dom.getBoundingClientRect();
+    if (view.hasFocus()) view.focus();
+    else if (anchorNode?.isConnected && focusNode?.isConnected) selection.setBaseAndExtent(anchorNode, anchorOffset, focusNode, focusOffset);
+    return result;
+  };
+  const isLong = (doc) => doc.childCount > 1000;
+  const draw = (state) => (isLong(state.doc) || isLong(view.state.doc) ? withoutCursor(() => view.updateState(state)) : view.updateState(state));
+
   return {
     view,
+    // For what draws the whole page again.
+    redrawing: (change) => (isLong(view.state.doc) ? withoutCursor(change) : change()),
     // A fresh document with its own undo history.
     load: (doc) => {
-      view.updateState(makeState(doc));
+      draw(makeState(doc));
       onSelect(true);
     },
     // A saved state (another tab).
     show: (state) => {
-      view.updateState(state);
+      draw(state);
       let hasImage = false;
       state.doc.descendants((node) => {
         if (node.type === nodes.image) hasImage = true;
@@ -424,8 +441,11 @@ export function createEditor(mount, { onChange, onSelect, resolveImage, style, s
       onSelect(true);
     },
     // New content from the Markdown side, undoable on the canvas.
-    replace: (doc) =>
-      view.dispatch(view.state.tr.replaceWith(0, view.state.doc.content.size, doc.content).setMeta("fromSource", true)),
+    replace: (doc) => {
+      const tr = view.state.tr.replaceWith(0, view.state.doc.content.size, doc.content).setMeta("fromSource", true);
+      if (isLong(doc)) withoutCursor(() => view.dispatch(tr));
+      else view.dispatch(tr);
+    },
     redraw: () => view.setProps({ nodeViews: nodeViews() }),
     run: (command) => {
       if (command !== undo && command !== redo) view.dispatch(closeHistory(view.state.tr));

@@ -4,22 +4,14 @@
 // Writing reuses that source for every block that wasn't edited, so opening
 // and saving a file never reformats it: only the blocks you change are
 // rewritten, in the style the file already uses.
-import { fromMarkdown } from "mdast-util-from-markdown";
 import { toMarkdown as mdastToMarkdown, defaultHandlers } from "mdast-util-to-markdown";
-import { gfm } from "micromark-extension-gfm";
-import { gfmFromMarkdown, gfmToMarkdown } from "mdast-util-gfm";
-import { frontmatter } from "micromark-extension-frontmatter";
-import { frontmatterFromMarkdown, frontmatterToMarkdown } from "mdast-util-frontmatter";
+import { gfmToMarkdown } from "mdast-util-gfm";
+import { frontmatterToMarkdown } from "mdast-util-frontmatter";
+import { parseMdast } from "./mdast.js";
 import { schema, nodes, marks } from "./schema.js";
 
 const text = (value, markSet) => schema.text(value, markSet);
 const textOrNull = (value) => (value ? text(value) : null);
-
-export const parseMdast = (source) =>
-  fromMarkdown(source, {
-    extensions: [gfm(), frontmatter(["yaml", "toml"])],
-    mdastExtensions: [gfmFromMarkdown(), frontmatterFromMarkdown(["yaml", "toml"])],
-  });
 
 // Each parsed top-level node -> { src, i, gen, items }: its source text, its
 // index, the parse it belongs to, and where a list's items start in it.
@@ -34,21 +26,20 @@ export const sourceLayout = (node) => layouts.get(node);
 const refKey = (node) => JSON.stringify([node.identifier, node.label, node.referenceType]);
 
 // Parse Markdown into a document. `gen` remembers the source between blocks
-// (leads), the block types, link definitions, where headings start, the trailing text and the
-// file's Markdown style, so serializeDoc can write it back unchanged.
-export function parseMarkdown(source) {
-  const tree = parseMdast(source);
+// (leads), the block types, link definitions, where headings and blocks start,
+// the trailing text and the file's Markdown style, so serializeDoc can write it
+// back unchanged.
+export function parseMarkdown(source, tree = null) {
+  tree ||= parseMdast(source);
   const definitions = Object.create(null);
-  const headings = [];
   const collect = (node) => {
-    if (node.type === "heading") headings.push(node.position.start.offset);
     if (node.type === "definition") {
       if (!(node.identifier in definitions)) definitions[node.identifier] = node;
     } else if (node.children) node.children.forEach(collect);
   };
   collect(tree);
 
-  const gen = { leads: [], types: [], own: [], defs: [], headings, n: 0, style: detectStyle(tree, source) };
+  const gen = { leads: [], types: [], own: [], defs: [], starts: findStarts(tree), n: 0, style: detectStyle(tree, source) };
 
   let spans = [];
   const inline = (children, markSet) =>
@@ -205,6 +196,21 @@ export function parseMarkdown(source) {
   gen.tail = source.slice(end);
   if (!top.length || (top.length === 1 && top[0].type === nodes.frontmatter)) top.push(nodes.paragraph.create());
   return { doc: nodes.doc.create(null, top), gen };
+}
+
+// Where headings start in the text, for the outline, and blocks, for scrolling
+// both views together: each is [offset, the blocks in it].
+export function findStarts(tree) {
+  const headings = [];
+  const blocks = (children) =>
+    (children || [])
+      .filter((c) => c.type !== "definition")
+      .map((c) => {
+        if (c.type === "heading") headings.push(c.position.start.offset);
+        const inner = /^(list|listItem|blockquote|table|footnoteDefinition)$/.test(c.type) ? blocks(c.children) : null;
+        return [c.position.start.offset, c.type === "footnoteDefinition" ? null : inner];
+      });
+  return { blocks: blocks(tree.children), headings };
 }
 
 // Markdown pasted into another document. Its blocks keep their source, but the

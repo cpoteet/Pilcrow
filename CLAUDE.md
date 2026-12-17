@@ -19,6 +19,8 @@ README.md is the user guide. Everything about the code is here.
     disk at `pilcrow://file/`.
   - `MainMenu.swift`: the menu bar. Most items run a named action in the page.
 - `web/src/` is the editor page:
+  - `mdast.js` parses Markdown, and `background.js` does so in a worker,
+    `parser.js`, for long documents.
   - `markdown.js` reads and writes Markdown, keeping the source of every block
     that hasn't been edited.
   - `schema.js`, `editor.js`, `commands.js`: the canvas (ProseMirror).
@@ -35,7 +37,7 @@ README.md is the user guide. Everything about the code is here.
   - `export.js`, `export.css`: exported HTML and rich text.
   - `native.js`: the page's side of the bridge, and saved state.
 - `Resources/web/` is what ships: `index.html` (markup and styles), fonts, and
-  `app.js`, which is built from `web/src/` and committed.
+  `app.js` and `parser.js`, which are built from `web/src/` and committed.
 - `Tests/main.swift` checks the Swift side; `web/test/` the Markdown engine.
 
 ## Build and test
@@ -48,7 +50,7 @@ README.md is the user guide. Everything about the code is here.
 - `./test.sh` runs the Swift checks, a full compile, and `npm test` in `web/`
   when its node_modules exist.
 - After editing `web/src/`, run `web/build.sh` (Node 20 or later) and commit the
-  rebuilt `Resources/web/app.js` with the source change.
+  rebuilt files in `Resources/web/` with the source change.
 - Keep the project free of Xcode projects and Swift Package Manager. The Command
   Line Tools are the only build requirement.
 - The oldest macOS is 14.5, because the page's colors use `light-dark()`
@@ -99,6 +101,12 @@ notarization, stapling, and a Gatekeeper check of the unpacked zip.
   the page sees the key first and the menu never would. `notInMenu` in `app.js`
   keeps CodeMirror's own bindings out of the way. Control-Tab is the exception,
   since WebKit doesn't pass it on.
+- While there is a cursor anywhere on the page, WebKit spends time on every block
+  it draws that grows with the document (its writing suggestions look for where
+  they would go), so drawing a long one is quadratic. Wrap whatever redraws the
+  whole canvas in `canvas.redrawing`, which takes the cursor away meanwhile.
+- Parsing in the worker is only for opening a file and for pauses in typing.
+  `flushEdits` parses on the spot, since saving and quitting can't wait.
 - Smart quotes, dashes, text replacement and correction are WebKit's, for prose
   on the canvas only. `typing.js` refuses them in code, and everywhere in the
   Markdown view, where they broke tables and front matter. `spellcheck="false"`
