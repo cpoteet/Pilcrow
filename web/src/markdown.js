@@ -556,7 +556,9 @@ export function serializeDoc(doc, gen, reuse = true) {
   // After an undo the blocks can belong to an earlier parse than gen.
   const own = top.map(known).find((o) => o && !o.gen.pasted);
   if (own) gen = own.gen;
-  const style = gen.style;
+  // A divider on the first line and another --- below it would be front matter.
+  const opensWithRule = top[0]?.type === nodes.horizontal_rule;
+  const style = opensWithRule && known(top[0])?.src.startsWith("---") ? { ...gen.style, rule: "*" } : gen.style;
 
   for (let i = 0; i < top.length; ) {
     const o = known(top[i]);
@@ -647,6 +649,7 @@ export function serializeDoc(doc, gen, reuse = true) {
   const all = [gen, ...pasted.map((o) => o.gen)].flatMap((g) => g.defs);
   const defs = [...new Set(all.filter((d) => !out.includes(d.src)).map((d) => d.text))];
   if (reuse && defs.length) out = out.replace(/\n*$/, "\n\n") + defs.join("\n") + "\n";
+  if (opensWithRule && /^---[ \t]*\n(?:[^]*\n)?---[ \t]*(?:\n|$)/.test(out)) out = "***" + out.slice(3);
   return out;
 }
 

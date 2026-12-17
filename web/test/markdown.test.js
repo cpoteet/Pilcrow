@@ -84,6 +84,19 @@ test("a paragraph that shows nothing stays in the file", () => {
   assert.equal(edit("[]()\n\nsecond\n", 1), "[]()\n\nXsecond\n");
 });
 
+test("a divider on the first line doesn\u2019t become front matter", () => {
+  const rule = () => nodes.horizontal_rule.create();
+  const p = (text) => nodes.paragraph.create(null, schema.text(text));
+  const written = (...blocks) => serializeDoc(nodes.doc.create(null, blocks), parseMarkdown("").gen);
+  assert.equal(written(rule(), p("a"), rule(), p("b")), "***\n\na\n\n---\n\nb\n");
+  assert.equal(written(rule(), rule()), "***\n\n---\n");
+  assert.equal(written(rule(), p("a")), "---\n\na\n", "only where it would");
+  // A second one added to a file that starts with one.
+  const { doc, gen } = parseMarkdown("---\n\na\n");
+  const added = new Transform(doc).insert(doc.content.size, rule()).doc;
+  assert.equal(serializeDoc(added, gen), "---\n\na\n\n***\n", "the one that was there stays as it is");
+});
+
 test("wiki links and alerts are unescaped in text, never in code", () => {
   assert.equal(edit("```\n\\[[^x]]\n```\n", 0), "```\nX\\[[^x]]\n```\n");
   assert.equal(edit("See [[Page]] now\n", 0), "XSee [[Page]] now\n");

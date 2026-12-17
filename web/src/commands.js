@@ -15,6 +15,7 @@ import {
   goToNextCell,
   isInTable,
   selectedRect,
+  TableMap,
 } from "prosemirror-tables";
 import { schema, nodes, marks } from "./schema.js";
 import { clearMarks } from "./clear.js";
@@ -187,13 +188,25 @@ export const clearFormatting = (state, dispatch, view) => {
   return true;
 };
 
+// Deleting a row puts the cursor in the first column, and deleting the last
+// column can put it after the table. Keep it where it was, or as near as can be.
+const inPlace = (command) => (state, dispatch) => {
+  if (!dispatch || !isInTable(state)) return command(state, dispatch);
+  const { top, left, tableStart } = selectedRect(state);
+  return command(state, (tr) => {
+    const map = TableMap.get(tr.doc.nodeAt(tableStart - 1));
+    const cell = tableStart + map.map[Math.min(top, map.height - 1) * map.width + Math.min(left, map.width - 1)];
+    dispatch(tr.setSelection(TextSelection.near(tr.doc.resolve(cell + 1), 1)));
+  });
+};
+
 export const tableCommands = {
   addRowAfter,
   addRowBefore,
   addColumnAfter,
   addColumnBefore,
-  deleteRow,
-  deleteColumn,
+  deleteRow: inPlace(deleteRow),
+  deleteColumn: inPlace(deleteColumn),
   deleteTable,
 };
 

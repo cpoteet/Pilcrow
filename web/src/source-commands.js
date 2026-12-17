@@ -72,15 +72,30 @@ export const setLinePrefix = (prefix) => (view) => {
   });
 };
 
-// Insert a block of Markdown after the current line, on its own paragraph.
-export const insertBlockText = (block) => (view) => {
-  const state = view.state;
-  const line = state.doc.lineAt(state.selection.main.to);
-  const gap = line.text.trim() ? "\n\n" : "";
+// Insert a block of Markdown after the current line, or in place of an empty one,
+// apart from the text around it: --- right under a line makes it a heading.
+// An indent on the empty one stays, as it can mean that this is inside a list.
+// caret: where in the block to put the cursor, rather than on the line after it.
+export const insertBlockText = (block, caret) => (view) => {
+  const { doc, selection } = view.state;
+  const line = doc.lineAt(selection.main.to);
+  const textAt = (n) => n > 0 && n <= doc.lines && !!doc.line(n).text.trim();
+  const empty = !textAt(line.number);
+  const before = !empty ? "\n\n" : textAt(line.number - 1) ? "\n" : "";
+  const after = line.number === doc.lines || textAt(line.number + 1) ? "\n" : "";
+  const indented = (text) => (empty ? text.replace(/^/gm, line.text) : text);
+  const from = empty ? line.from : line.to;
   view.dispatch({
-    changes: { from: line.to, insert: gap + block + "\n" },
-    selection: { anchor: line.to + (gap + block).length },
+    changes: { from, to: line.to, insert: before + indented(block) + after },
+    selection: { anchor: from + before.length + (caret == null ? indented(block).length + 1 : indented(block.slice(0, caret)).length) },
   });
+};
+
+// On the first line --- would open front matter, if there is another further down.
+export const insertDivider = (view) => {
+  const { doc, selection } = view.state;
+  const first = doc.lineAt(selection.main.to).number === 1 && !doc.line(1).text.trim();
+  insertBlockText(first ? "***" : "---")(view);
 };
 
 export const markdownTable = (rows, cols) => {

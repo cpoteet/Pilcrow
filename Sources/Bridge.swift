@@ -170,6 +170,7 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply {
                 view: args["view"] as? String ?? "canvas",
                 sidebar: args["sidebar"] as? Bool ?? false,
                 outline: args["outline"] as? Bool ?? false,
+                linked: args["linked"] as? Bool ?? true,
                 width: args["width"] as? String ?? "medium"
             )
             return nil

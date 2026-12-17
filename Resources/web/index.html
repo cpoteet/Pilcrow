@@ -35,6 +35,8 @@ button:disabled{opacity:.35}:focus-visible{outline:2px solid var(--accent);outli
   .doc{caret-color:transparent!important}
   .img.on{outline:0!important}.doc.blank>p::before{content:none!important}
   .code,.doc pre,.doc table,.doc img{break-inside:avoid}
+  /* Nobody can scroll sideways on paper. */
+  .code pre,.rawblock,.code pre code,.rawblock code{white-space:pre-wrap!important;overflow-wrap:anywhere}
 }
 </style>
 </head>
@@ -85,7 +87,7 @@ button:disabled{opacity:.35}:focus-visible{outline:2px solid var(--accent);outli
 .tab{flex:1;display:flex;align-items:center;gap:7px;height:32px;padding:0 4px 0 12px;font-size:13px;font-weight:500;text-align:left}.tab span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.tab i{flex:none;width:7px;height:7px;border-radius:50%;background:var(--red)}.tab:focus-visible{outline-offset:-3px}
 .x{flex:none;width:22px;height:22px;display:grid;place-items:center;opacity:.6}.x svg{width:13px;height:13px}.x:hover{background:var(--line);opacity:1}#plus{flex:none;width:32px;display:grid;place-items:center;color:var(--soft)}#plus:hover{background:var(--hover)}
 #main{display:flex;flex:1 1 0;min-height:0;position:relative}
-#side{flex:0 0 250px;display:flex;flex-direction:column;background:var(--bar);border-right:1px solid var(--line)}
+#side{-webkit-user-select:none;user-select:none;flex:0 0 250px;display:flex;flex-direction:column;background:var(--bar);border-right:1px solid var(--line)}
 #sidetabs{flex:none;margin:10px 10px 0}#sidetabs button{flex:1}#files,#outline{flex:1 1 0;overflow:auto;padding:12px 8px}
 #side p{margin:0 8px;color:var(--soft);font-size:13px}.nofolder .btn{margin:12px 8px 0;font-size:13px}
 #heads button,.tree button{display:block;width:100%;text-align:left;padding:5px 8px;padding-left:calc(10px + var(--d)*14px);font-size:13.5px;line-height:1.35;color:var(--soft);border-radius:6px;overflow-wrap:anywhere}

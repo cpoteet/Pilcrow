@@ -37,6 +37,10 @@ test("headings, quotations and code use Word's styles", async () => {
   const xml = await body("# One\n\n### Three\n\n> Quoted\n\n```js\na\n\tb\n```\n");
   for (const style of ["Heading1", "Heading3", "Quote", "CodeBlock"]) assert.match(xml, new RegExp(`<w:pStyle w:val="${style}"/>`));
   assert.match(xml, /a<\/w:t><w:br\/><w:tab\/><w:t xml:space="preserve">b/);
+  // Two blocks of code in a row stay two.
+  const room = async (text) => (await body(text)).match(/"AfterTable"/g)?.length || 0;
+  assert.equal(await room("```\na\n```\n\n```\nb\n```\n"), 1);
+  assert.equal(await room("```\na\n```\n\ntext\n"), 0);
 });
 
 test("lists are Word's own, and numbered ones keep their start", async () => {

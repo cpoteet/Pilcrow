@@ -25,6 +25,9 @@ const CODE_FONT = "Consolas";
 const FONTS = { sans: "Calibri", serif: "Cambria", mono: CODE_FONT };
 const fonts = (name) => `<w:rFonts w:ascii="${name}" w:hAnsi="${name}" w:cs="${name}"/>`;
 
+// A little room, for where Word leaves none.
+const SPACER = '<w:p><w:pPr><w:pStyle w:val="AfterTable"/></w:pPr></w:p>';
+
 // Sizes are in twentieths of a point, as Word has them.
 const PAPER = { letter: [12240, 15840], a4: [11906, 16838] };
 const MARGIN = 1440;
@@ -315,9 +318,14 @@ export async function toWord(doc, { title, font, paper, picture, link }) {
     `<w:sdt><w:sdtPr><w14:checkbox><w14:checked w14:val="${+checked}"/><w14:checkedState w14:val="2612" w14:font="MS Gothic"/><w14:uncheckedState w14:val="2610" w14:font="MS Gothic"/></w14:checkbox></w:sdtPr>` +
     `<w:sdtContent><w:r><w:rPr><w:rFonts w:ascii="MS Gothic" w:eastAsia="MS Gothic" w:hAnsi="MS Gothic" w:hint="eastAsia"/></w:rPr><w:t>${checked ? "☒" : "☐"}</w:t></w:r></w:sdtContent></w:sdt>`;
 
+  // Word shades the space between two blocks of code, making them one.
+  const isCode = (node) => !!node?.type.spec.code;
   const blocks = (parent, at) => {
     let out = "";
-    parent.forEach((node) => (out += block(node, at)));
+    parent.forEach((node, _offset, i) => {
+      if (isCode(node) && i && isCode(parent.child(i - 1))) out += SPACER;
+      out += block(node, at);
+    });
     return out;
   };
 
@@ -396,7 +404,7 @@ export async function toWord(doc, { title, font, paper, picture, link }) {
     });
     return (
       `<w:tbl><w:tblPr><w:tblStyle w:val="TableGrid"/><w:tblW w:w="${widths.reduce((a, b) => a + b, 0)}" w:type="dxa"/><w:tblInd w:w="${at.left}" w:type="dxa"/></w:tblPr>` +
-      `<w:tblGrid>${widths.map((w) => `<w:gridCol w:w="${w}"/>`).join("")}</w:tblGrid>${rows}</w:tbl><w:p><w:pPr><w:pStyle w:val="AfterTable"/></w:pPr></w:p>`
+      `<w:tblGrid>${widths.map((w) => `<w:gridCol w:w="${w}"/>`).join("")}</w:tblGrid>${rows}</w:tbl>${SPACER}`
     );
   }
 

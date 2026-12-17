@@ -9,6 +9,7 @@ enum MainMenu {
     private static var widthItems: [String: NSMenuItem] = [:]
     private static var outlineItem: NSMenuItem?
     private static var sidebarItem: NSMenuItem?
+    private static var linkedItem: NSMenuItem?
 
     static func build(target: EditorController) -> NSMenu {
         let main = NSMenu()
@@ -123,7 +124,7 @@ enum MainMenu {
         view.addItem(.separator())
         sidebarItem = action(view, "Show Sidebar", "sidebar", "s", [.command, .control], target: target)
         outlineItem = action(view, "Outline", "outline", "o", [.command, .shift], target: target)
-        action(view, "Scroll Together in Split", "linked", "", target: target)
+        linkedItem = action(view, "Scroll Together in Split", "linked", "", target: target)
         view.addItem(.separator())
         let width = view.addItem(withTitle: "Line Width", action: nil, keyEquivalent: "")
         let widthMenu = NSMenu(title: "Line Width")
@@ -206,10 +207,11 @@ enum MainMenu {
         }
     }
 
-    static func setViewState(view: String, sidebar: Bool, outline: Bool, width: String) {
+    static func setViewState(view: String, sidebar: Bool, outline: Bool, linked: Bool, width: String) {
         for (name, item) in viewItems { item.state = name == view ? .on : .off }
         for (name, item) in widthItems { item.state = name == width ? .on : .off }
         sidebarItem?.title = sidebar ? "Hide Sidebar" : "Show Sidebar"
         outlineItem?.state = outline ? .on : .off
+        linkedItem?.state = linked ? .on : .off
     }
 }

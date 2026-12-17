@@ -30,7 +30,7 @@ import {
   removeLink,
   setImage,
 } from "./commands.js";
-import { clearSource, wrapSelection, setLinePrefix, insertBlockText, markdownTable, insertFootnoteText } from "./source-commands.js";
+import { clearSource, wrapSelection, setLinePrefix, insertBlockText, insertDivider, markdownTable, insertFootnoteText } from "./source-commands.js";
 import { countWords, countAll } from "./counts.js";
 import { createZoom, clampZoom } from "./zoom.js";
 import { icons } from "./icons.js";
@@ -1172,11 +1172,11 @@ const COMMANDS = {
     md: "```js",
     keys: "Mod-Alt-C",
     cv: toggleCodeBlock,
-    src: insertBlockText("```\n\n```"),
+    src: insertBlockText("```\n\n```", 4),
     on: (s) => s.selection.$from.parent.type === nodes.code_block,
   }),
   table: cmd("Table", { icon: "table", label: "Table", md: "| a | b |", ui: (anchor) => tableDialog(anchor), on: (s) => isInTable(s) }),
-  rule: cmd("Divider", { icon: "minus", label: "Divider", md: "---", cv: insertBlock(nodes.horizontal_rule.create()), src: insertBlockText("---") }),
+  rule: cmd("Divider", { icon: "minus", label: "Divider", md: "---", cv: insertBlock(nodes.horizontal_rule.create()), src: insertDivider }),
   footnote: cmd("Footnote", { icon: "asterisk", label: "Footnote", md: "text[^1]", cv: insertFootnote, src: insertFootnoteText }),
   find: cmd("Find and replace", { icon: "search", keys: "Mod-F", ui: () => (find.isOpen() ? find.close() : find.open()), pressed: () => !!find?.isOpen() }),
 };
@@ -1352,9 +1352,10 @@ const within = (n, low, high) => Math.max(low, Math.min(high, n));
 // Put a popover above or below what it is about, centred on it where there is
 // room, with its arrow pointing there. r: { left, right, top, bottom }, plus
 // topX and bottomX when the arrow should point elsewhere than the middle.
-function point(box, r, { above, area = { left: 0, right: innerWidth } }) {
+// left: where the popover is to stay, with only its arrow moving.
+function point(box, r, { above, area = { left: 0, right: innerWidth }, left: stay }) {
   const x = (above ? r.topX : r.bottomX) ?? (r.left + r.right) / 2;
-  const left = within(x - box.offsetWidth / 2, area.left + 8, Math.max(area.left + 8, area.right - box.offsetWidth - 8));
+  const left = stay ?? within(x - box.offsetWidth / 2, area.left + 8, Math.max(area.left + 8, area.right - box.offsetWidth - 8));
   box.style.left = left + "px";
   box.style.top = (above ? r.top - box.offsetHeight - 10 : r.bottom + 10) + "px";
   let arrow = box.querySelector(":scope>.arrow");
@@ -1595,7 +1596,7 @@ function tableDialog(anchor) {
       onclick: () => {
         closeMenu();
         if (src) {
-          insertBlockText(markdownTable(rows, cols))(source);
+          insertBlockText(markdownTable(rows, cols), 2)(source);
           source.focus();
         } else canvas.run(insertBlock(makeTable(rows, cols), true));
       },
@@ -1617,6 +1618,7 @@ document.body.append(bubble);
 bubble.onmousedown = (e) => {
   if (!e.target.closest("a")) e.preventDefault();
 };
+bubble.onpointerleave = () => paintBubble();
 let bubbleKey = "";
 
 const iconButton = (icon, label, command, pressed) =>
@@ -1705,13 +1707,16 @@ function paintBubble() {
     bubbleKey = "";
     return;
   }
+  // Under the pointer the bar for a table stays put, or a second click on Delete
+  // row would land on Delete column.
+  const stay = key[0] === "t" && bubbleKey[0] === "t" && bubble.matches(":hover") ? parseFloat(bubble.style.left) : undefined;
   if (key !== bubbleKey || bubble.hidden) {
     bubble.replaceChildren(...build());
     bubbleKey = key;
     bubble.hidden = false;
   }
   const above = !rect.below;
-  point(bubble, rect, { above, area: desk });
+  point(bubble, rect, { above, area: desk, left: stay });
   // Scrolled half out of view, it stays at the edge and points at nothing.
   const top = parseFloat(bubble.style.top);
   const kept = within(top, desk.top + 6, Math.max(desk.top + 6, desk.bottom - bubble.offsetHeight - 6));
@@ -1767,13 +1772,15 @@ function jumpToHeading(i) {
   if (prefs.view !== "markdown") {
     const view = canvas.view;
     view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, target.pos + 1 + view.state.doc.nodeAt(target.pos).content.size)));
+    // Before scrolling: WebKit shows where the cursor was when the canvas gets
+    // the focus back, whatever it is told.
+    view.focus();
     const desk = $("#desk");
     const dom = view.nodeDOM(target.pos);
     const at = dom.getBoundingClientRect();
     const r = desk.getBoundingClientRect();
     desk.scrollTop += at.top - r.top - 28;
     if (at.left < r.left || at.left > r.right - 60) desk.scrollLeft += at.left - r.left - 28;
-    view.focus();
   }
   if (prefs.view !== "canvas") {
     const offsets = headingOffsets(true);
@@ -2125,7 +2132,7 @@ function paintPrefs() {
   $("#linked").setAttribute("aria-pressed", prefs.linked);
   document.documentElement.dataset.width = prefs.width;
   document.querySelectorAll("[data-view]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.view === prefs.view));
-  call("viewState", { view: prefs.view, sidebar: prefs.sidebar, outline: outlineShown(), width: prefs.width }).catch(() => {});
+  call("viewState", { view: prefs.view, sidebar: prefs.sidebar, outline: outlineShown(), linked: prefs.linked, width: prefs.width }).catch(() => {});
   paintToolbar();
   paintBubble();
   source?.requestMeasure();
@@ -2450,6 +2457,7 @@ $("#linked").onclick = toggleLinked;
 addEventListener("resize", () => {
   paintBubble();
   slash.place();
+  $("#tabs .on")?.scrollIntoView({ block: "nearest", inline: "nearest" });
 });
 
 // A click below the last block puts the cursor at the end (adding a
@@ -2514,6 +2522,8 @@ addEventListener("keydown", (e) => {
 // double-click it to zoom or minimize, as macOS is set to.
 $("#bar").addEventListener("mousedown", (e) => {
   if (e.button !== 0 || e.target.closest("button,input,a,.views,select")) return;
+  // Or WebKit moves the cursor to the text nearest the pointer.
+  e.preventDefault();
   if (e.detail === 2) call("titlebarDoubleClick").catch(() => {});
   else if (e.detail === 1) call("dragWindow").catch(() => {});
 });
