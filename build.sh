@@ -6,7 +6,7 @@
 #   ./build.sh                 build, then launch
 #   PILCROW_BUILD_ONLY=1 ./build.sh
 #   PILCROW_APP=/path/Pilcrow.app  build there instead of dist/, without launching
-#   PILCROW_RELEASE=1          for Intel too, with the hardened runtime (release.sh)
+#   PILCROW_RELEASE=1          with the hardened runtime (release.sh)
 #   PILCROW_DEBUG=1 ./build.sh  Safari's Web Inspector can attach to the page
 set -euo pipefail
 
@@ -14,8 +14,6 @@ ROOT="${0:A:h}"
 BUILD_DIR="$ROOT/.build/app"
 APP="${PILCROW_APP:-$ROOT/dist/Pilcrow.app}"
 EXECUTABLE="$APP/Contents/MacOS/Pilcrow"
-ARCHS=("$(uname -m)")
-[[ "${PILCROW_RELEASE:-0}" == "1" ]] && ARCHS=(arm64 x86_64)
 
 # A running copy from this folder would keep the old binary in use. Asked to
 # quit, it first saves what was typed a moment ago.
@@ -37,14 +35,12 @@ fi
 rm -rf "${BUILD_DIR:?}" "${APP:?}"
 mkdir -p "$BUILD_DIR" "$APP/Contents/MacOS" "$APP/Contents/Resources"
 
-FLAGS=(-swift-version 6 -O)
+# Apple silicon only.
+FLAGS=(-target arm64-apple-macos14.5 -swift-version 6 -O)
 [[ "${PILCROW_DEBUG:-0}" == "1" ]] && FLAGS+=(-D DEBUG)
 
 echo "Compiling…"
-for arch in $ARCHS; do
-  xcrun swiftc -target "$arch-apple-macos14.5" "${FLAGS[@]}" "$ROOT"/Sources/*.swift -o "$BUILD_DIR/Pilcrow-$arch"
-done
-lipo -create "$BUILD_DIR"/Pilcrow-* -output "$EXECUTABLE"
+xcrun swiftc "${FLAGS[@]}" "$ROOT"/Sources/*.swift -o "$EXECUTABLE"
 
 cp "$ROOT/Resources/Info.plist" "$APP/Contents/Info.plist"
 cp -R "$ROOT/Resources/web" "$APP/Contents/Resources/web"

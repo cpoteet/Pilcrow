@@ -30,7 +30,7 @@ echo "▶ Checking the signature…"
 codesign --verify --deep --strict "$APP"
 SIGNATURE="$(codesign -dvv "$APP" 2>&1)"
 [[ "$SIGNATURE" == *"flags=0x10000(runtime)"* ]] || fail "The hardened runtime is off."
-[[ "$(lipo -archs "$APP/Contents/MacOS/Pilcrow" | tr ' ' '\n' | sort | xargs)" == "arm64 x86_64" ]] || fail "The app isn't built for both kinds of Mac."
+[[ "$(lipo -archs "$APP/Contents/MacOS/Pilcrow")" == "arm64" ]] || fail "The app isn't built for Apple silicon only."
 
 echo "▶ Sending it to Apple and waiting…"
 ditto -c -k --keepParent "$APP" "$WORK/submit.zip"

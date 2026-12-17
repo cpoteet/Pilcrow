@@ -5,8 +5,7 @@ set -euo pipefail
 ROOT="${0:A:h}"
 OUT="$ROOT/.build/tests"
 mkdir -p "$OUT"
-ARCH="$(uname -m)"
-FLAGS=(-target "$ARCH-apple-macos14.5" -swift-version 6)
+FLAGS=(-target arm64-apple-macos14.5 -swift-version 6)
 
 echo "▶ Swift tests"
 # Tests/main.swift is a small program of checks.

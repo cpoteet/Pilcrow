@@ -48,12 +48,13 @@ README.md is the user guide. Everything about the code is here.
   Line Tools are the only build requirement.
 - The oldest macOS is 14.5, because the page's colors use `light-dark()`
   (Safari 17.5). It is set in `Info.plist`, `build.sh` and `test.sh`.
+- Apple silicon only: there is no Intel build.
 
 ## Release
 
 `./release.sh` makes `release/Pilcrow-<version>.zip` from a clean commit: tests,
-a build for Apple silicon and Intel, a Developer ID signature with the hardened
-runtime, notarization, stapling, and a Gatekeeper check of the unpacked zip.
+an Apple silicon build, a Developer ID signature with the hardened runtime,
+notarization, stapling, and a Gatekeeper check of the unpacked zip.
 
 - The version is in `Resources/Info.plist`, twice: `CFBundleShortVersionString`
   and `CFBundleVersion` are always the same.

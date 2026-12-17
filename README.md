@@ -13,7 +13,7 @@ A fast, native Markdown editor for the Mac. You write on a page that looks finis
 2. Unzip it and drag **Pilcrow** into your Applications folder.
 3. Open it. The first time, a short tour shows you around.
 
-Pilcrow runs on Apple silicon and Intel Macs with macOS 14.5 (Sonoma) or later.
+Pilcrow runs on Apple silicon Macs with macOS 14.5 (Sonoma) or later.
 
 To open Markdown files in Pilcrow when you double-click them, choose **Pilcrow › Make Pilcrow the Default for Markdown**.
 
