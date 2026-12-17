@@ -671,24 +671,30 @@ const modTime = async (path) => (await fs.stat(path)).mtime;
 
 async function openPath(path) {
   if (path.startsWith("~/") && home) path = home + path.slice(1);
-  const open = tabs.find((t) => samePath(t.path, path));
-  if (open) {
-    switchTab(open);
+  const showOpen = () => {
+    const tab = tabs.find((t) => samePath(t.path, path));
+    if (!tab) return false;
+    switchTab(tab);
     focusEditor();
     return true;
-  }
+  };
+  if (showOpen()) return true;
   try {
     const say = (what) => () => toast(`${what} \u201C${shortName(path)}\u201D\u2026`, null, null, true);
     const file = await readFile(path, say("Waiting for macOS to hand over"), say("Opening"));
     hideToast();
-    if (isBinary(file.text)) {
+    // A long file opened twice before it was ready is in a tab by now.
+    const again = showOpen();
+    if (!again && isBinary(file.text)) {
       toast(`\u201C${shortName(path)}\u201D isn\u2019t a text file.`);
       return false;
     }
-    flushEdits();
-    openInTab(file.text, { path, name: basename(path), fmt: file.fmt, mtime: file.mtime, tree: file.tree });
-    focusEditor();
-    addRecent(path);
+    if (!again) {
+      flushEdits();
+      openInTab(file.text, { path, name: basename(path), fmt: file.fmt, mtime: file.mtime, tree: file.tree });
+      focusEditor();
+      addRecent(path);
+    }
     if (file.encoding === "windows-1252") toast("This file isn\u2019t UTF-8. Check that it looks right before saving, because saving converts it.", ...DISMISS);
     return true;
   } catch (e) {

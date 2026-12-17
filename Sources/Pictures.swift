@@ -68,10 +68,14 @@ enum Pictures {
         _ data: Data, _ result: (Data, String, Int, Int) -> [String: any Sendable]
     ) throws -> [String: any Sendable] {
         // It would also draw a PDF, which a document may only link to.
-        guard data.range(of: Data("<svg".utf8)) != nil, let image = NSImage(data: data), image.size.width >= 1, image.size.height >= 1 else { throw FileError("EINVAL: not a picture") }
+        let sizes: ClosedRange<CGFloat> = 1...100_000
+        guard data.range(of: Data("<svg".utf8)) != nil, let image = NSImage(data: data),
+              sizes.contains(image.size.width), sizes.contains(image.size.height)
+        else { throw FileError("EINVAL: not a picture") }
         let scale = min(2, 4000 / max(image.size.width, image.size.height))
+        let pixels = [image.size.width, image.size.height].map { max(1, Int($0 * scale)) }
         guard let bitmap = NSBitmapImageRep(
-            bitmapDataPlanes: nil, pixelsWide: Int(image.size.width * scale), pixelsHigh: Int(image.size.height * scale),
+            bitmapDataPlanes: nil, pixelsWide: pixels[0], pixelsHigh: pixels[1],
             bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0
         ), let context = NSGraphicsContext(bitmapImageRep: bitmap) else { throw FileError("EIO: the picture couldn\u{2019}t be converted") }
         NSGraphicsContext.saveGraphicsState()
