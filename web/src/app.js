@@ -48,6 +48,7 @@ import {
 } from "./commands.js";
 import { textChange, clearSource, wrapSelection, setLinePrefix, insertBlockText, markdownTable, insertFootnoteText } from "./source-commands.js";
 import { sourceTyping } from "./typing.js";
+import { createZoom, clampZoom } from "./zoom.js";
 import { icons } from "./icons.js";
 import { $, h } from "./dom.js";
 import { storage, home, fs, dialogs, copyText, copyRich, openURL, fileURL, call } from "./native.js";
@@ -72,7 +73,7 @@ const keyLabel = (keys) =>
 const FONTS = { sans: ["Sans", "var(--ui)"], serif: ["Serif", "var(--serif)"], mono: ["Mono", "var(--mono)"] };
 
 // side: which of the sidebar's tabs shows, "files" or "outline".
-const prefs = { view: "canvas", sidebar: innerWidth > 700, side: "outline", linked: true, size: 17, font: "sans" };
+const prefs = { view: "canvas", sidebar: innerWidth > 700, side: "outline", linked: true, size: 17, zoom: 1, font: "sans" };
 {
   // The sidebar used to be the outline alone.
   const { outline, ...saved } = storage.get("prefs", {});
@@ -86,7 +87,8 @@ const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2
 // A tab. text is the Markdown now, saved what is on disk, and fmt how it is
 // written there (see encoding.js). gen is the parse
 // that serializeDoc reuses. pm/cms hold the editors' states while the tab is
-// in the background; top/ctop its scroll positions. sel is the selection on
+// in the background; top/left/ctop its scroll positions, and place what was
+// at the top, for when the zoom changes meanwhile. sel is the selection on
 // each side when it was last backed up.
 const makeTab = (text = "", props = {}) => ({
   id: newId(),
@@ -103,7 +105,9 @@ const makeTab = (text = "", props = {}) => ({
   pm: null,
   cms: null,
   top: 0,
+  left: 0,
   ctop: 0,
+  place: null,
   sel: null,
   ...props,
 });
@@ -123,6 +127,7 @@ let backupTimer = 0;
 let files; // the sidebar's Files tab
 let find; // the find and replace bar
 let slash; // the menu that "/" opens on the canvas
+let zoom; // pinching the canvas
 let dialogOpen = false;
 const fromCanvas = Annotation.define();
 const sourceActive = () => prefs.view === "markdown" || (prefs.view === "split" && focusSide === "source");
@@ -298,13 +303,13 @@ function resetTab(text, props = {}) {
   canvasTimer = sourceTimer = 0;
   Object.assign(
     cur,
-    { text, saved: text, name: "Untitled", path: null, fmt: {}, mtime: 0, sample: false, cmStale: false, top: 0, ctop: 0, sel: null },
+    { text, saved: text, name: "Untitled", path: null, fmt: {}, mtime: 0, sample: false, cmStale: false, top: 0, left: 0, ctop: 0, sel: null },
     props,
   );
   imageCache.clear();
   loadCanvas(text);
   source.setState(sourceState(text));
-  $("#desk").scrollTop = 0;
+  $("#desk").scrollTo(0, 0);
   paintState();
   countWords();
   refreshFind();
@@ -333,6 +338,8 @@ function stashTab() {
     pm: canvas.view.state,
     cms: source.state,
     top: $("#desk").scrollTop,
+    left: $("#desk").scrollLeft,
+    place: zoom.place(),
     ctop: source.scrollDOM.scrollTop,
   });
 }
@@ -354,11 +361,15 @@ function switchTab(tab, skipStash) {
   }
   tab.pm = tab.cms = null;
   if (prefs.view !== "canvas") syncSource();
-  $("#desk").scrollTop = tab.top;
+  const scroll = () => {
+    $("#desk").scrollTo(tab.left * (tab.place ? prefs.zoom / tab.place.zoom : 1), tab.top);
+    if (tab.place && tab.place.zoom !== prefs.zoom) zoom.scrollTo(tab.place);
+  };
+  scroll();
   requestAnimationFrame(() => {
     if (cur === tab) {
       source.scrollDOM.scrollTop = tab.ctop;
-      $("#desk").scrollTop = tab.top;
+      scroll();
     }
   });
   paintState();
@@ -1685,7 +1696,10 @@ function jumpToHeading(i) {
     view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, target.pos + 1 + view.state.doc.nodeAt(target.pos).content.size)));
     const desk = $("#desk");
     const dom = view.nodeDOM(target.pos);
-    desk.scrollTop += dom.getBoundingClientRect().top - desk.getBoundingClientRect().top - 28;
+    const at = dom.getBoundingClientRect();
+    const r = desk.getBoundingClientRect();
+    desk.scrollTop += at.top - r.top - 28;
+    if (at.left < r.left || at.left > r.right - 60) desk.scrollLeft += at.left - r.left - 28;
     view.focus();
   }
   if (prefs.view !== "canvas") {
@@ -2073,7 +2087,10 @@ const actions = {
   linked: () => toggleLinked(),
   bigger: () => setSize(prefs.size + 1),
   smaller: () => setSize(prefs.size - 1),
-  actualSize: () => setSize(17),
+  actualSize: () => {
+    setSize(17);
+    zoom.set(1);
+  },
   makeDefault,
   tour: () => {
     flushEdits();
@@ -2093,6 +2110,12 @@ function setSize(size) {
   prefs.size = Math.max(13, Math.min(26, size));
   savePrefs();
   applyPrefs();
+}
+
+// How large the canvas is, in the status bar when it isn't 100%.
+function paintZoom(value) {
+  $("#zoom").hidden = value === 1;
+  $("#zoom").textContent = Math.round(value * 100) + "%";
 }
 
 function toggleLinked() {
@@ -2195,6 +2218,27 @@ canvas = createEditor($("#sheet"), {
     paintBubble();
     followCursor();
     followOutline("cursor");
+  },
+});
+
+zoom = createZoom({
+  desk: $("#desk"),
+  sheet: $("#sheet"),
+  apply: (value) => {
+    prefs.zoom = value;
+    document.documentElement.style.setProperty("--zoom", value);
+  },
+  onStart: () => {
+    closeMenu();
+    bubble.hidden = true;
+    scrollLead = "canvas";
+  },
+  onChange: (value) => {
+    paintZoom(value);
+    if (value !== prefs.zoom) return;
+    savePrefs();
+    paintBubble();
+    onScroll("canvas");
   },
 });
 
@@ -2313,6 +2357,8 @@ $("#font").onclick = () => {
   );
   [...menu.children].forEach((b, i) => (b.style.fontFamily = Object.values(FONTS)[i][1]));
 };
+$("#zoom").onclick = () => zoom.set(1);
+attachTextTip($("#zoom"), () => "Back to 100%", (r, tip) => [(r.left + r.right - tip.offsetWidth) / 2, r.top - tip.offsetHeight - 8], 280);
 $("#smaller").onclick = actions.smaller;
 $("#bigger").onclick = actions.bigger;
 
@@ -2389,6 +2435,11 @@ if (tabs.length) {
   else resetTab(SAMPLE, { name: "A tour of Pilcrow", sample: true });
 }
 storage.set("toured", true);
+{
+  const saved = clampZoom(prefs.zoom);
+  prefs.zoom = 1;
+  zoom.set(saved);
+}
 booted = true;
 applyPrefs();
 updateMenu();

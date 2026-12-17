@@ -79,7 +79,8 @@ export function createFind(mount, { canvas, source, inSource, shows, onMove, onC
       const desk = view.dom.closest("#desk").getBoundingClientRect();
       const match = view.dom.querySelector(".ProseMirror-active-search-match");
       const at = match?.getBoundingClientRect();
-      if (at && (at.top < desk.top + 40 || at.bottom > desk.bottom - 40)) match.scrollIntoView({ block: "center" });
+      const hidden = at && (at.top < desk.top + 40 || at.bottom > desk.bottom - 40 || at.left < desk.left || at.right > desk.right);
+      if (hidden) match.scrollIntoView({ block: "center" });
     }
     onMove();
     recount();

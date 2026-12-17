@@ -29,6 +29,8 @@ README.md is the user guide. Everything about the code is here.
   - `files.js`: the Files tab. `find.js`: find and replace, for both views.
   - `slash.js`: the menu that typing "/" opens. `clear.js`: Clear Formatting,
     one set of rules for both views.
+  - `zoom.js`: pinching the canvas. It sets `--zoom`, so anything on the page
+    that is sized in pixels uses `calc(n*var(--px))`.
   - `typing.js`: keeps smart quotes, replacements and spell checking out of code.
   - `export.js`, `export.css`: exported HTML and rich text.
   - `native.js`: the page's side of the bridge, and saved state.
