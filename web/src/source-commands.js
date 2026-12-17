@@ -19,16 +19,24 @@ export const clearSource = (view) => {
   if (want !== now) view.dispatch({ changes: textChange(now, want), userEvent: "input" });
 };
 
+// How many * stand on each side of from..to, the fewer of the two.
+function stars(state, from, to) {
+  const before = /\**$/.exec(state.sliceDoc(Math.max(0, from - 3), from))[0].length;
+  const after = /^\**/.exec(state.sliceDoc(to, to + 3))[0].length;
+  return Math.min(before, after);
+}
+
 // Wrap the selection in markers, or unwrap it when it already is.
-export const wrapSelection = (open, close = open, placeholder = "text") => (view) => {
+// address: where in close to put the cursor when there was text to wrap.
+export const wrapSelection = (open, close = open, placeholder = "text", address = null) => (view) => {
   const state = view.state;
   const sel = state.selection.main;
   const selected = state.sliceDoc(sel.from, sel.to);
-  if (
-    selected &&
-    state.sliceDoc(sel.from - open.length, sel.from) === open &&
-    state.sliceDoc(sel.to, sel.to + close.length) === close
-  ) {
+  // Among stars, * is there when there are one or three, and ** when two or three.
+  const n = open === close && /^\*+$/.test(open) ? stars(state, sel.from, sel.to) : -1;
+  const wrapped =
+    n < 0 ? state.sliceDoc(sel.from - open.length, sel.from) === open && state.sliceDoc(sel.to, sel.to + close.length) === close : open === "*" ? n % 2 === 1 : n >= 2;
+  if (selected && wrapped) {
     view.dispatch({
       changes: [
         { from: sel.from - open.length, to: sel.from },
@@ -38,9 +46,13 @@ export const wrapSelection = (open, close = open, placeholder = "text") => (view
     return;
   }
   const inner = selected || placeholder;
+  const start = sel.from + open.length;
   view.dispatch({
     changes: { from: sel.from, to: sel.to, insert: open + inner + close },
-    selection: { anchor: sel.from + open.length, head: sel.from + open.length + inner.length },
+    selection:
+      selected && address
+        ? { anchor: start + inner.length + address[0], head: start + inner.length + address[1] }
+        : { anchor: start, head: start + inner.length },
   });
 };
 
@@ -63,13 +75,19 @@ export const setLinePrefix = (prefix) => (view) => {
     lines.push([line, m, want]);
     if ((m[2] || "") !== want) all = false;
   }
-  view.dispatch({
-    changes: lines.map(([line, m, want]) => ({
+  const changes = state.changes(
+    lines.map(([line, m, want]) => ({
       from: line.from + m[1].length,
       to: line.from + m[0].length,
       insert: all ? "" : want,
     })),
-  });
+  );
+  // A cursor in or before a line's marker goes after the new one, ready to type.
+  const place = (pos) => {
+    const hit = lines.find(([line, m]) => pos >= line.from && pos <= line.from + m[0].length);
+    return hit ? changes.mapPos(hit[0].from + hit[1][0].length, 1) : changes.mapPos(pos);
+  };
+  view.dispatch({ changes, selection: { anchor: place(sel.anchor), head: place(sel.head) } });
 };
 
 // Insert a block of Markdown after the current line, or in place of an empty one,
@@ -103,15 +121,29 @@ export const markdownTable = (rows, cols) => {
   return [row("   "), row("---"), ...Array(rows - 1).fill(row("   "))].join("\n");
 };
 
+// The mark where the cursor is, and its note at the end, where the cursor goes.
 export const insertFootnoteText = (view) => {
+  const text = view.state.doc.toString();
   let n = 1;
-  while (view.state.doc.toString().includes(`[^${n}]`)) n++;
+  while (text.includes(`[^${n}]`)) n++;
   const at = view.state.selection.main.to;
-  const end = view.state.doc.length;
+  const end = text.length;
+  // A blank line before the note, counting the line breaks the text ends with.
+  const ending = at === end ? 0 : /\n*$/.exec(text)[0].length;
+  const note = "\n\n".slice(Math.min(ending, 2)) + `[^${n}]: `;
   view.dispatch({
     changes: [
       { from: at, insert: `[^${n}]` },
-      { from: end, insert: `\n\n[^${n}]: Note` },
+      { from: end, insert: note },
     ],
+    selection: { anchor: end + `[^${n}]`.length + note.length },
+    scrollIntoView: true,
   });
 };
+
+// An image's Markdown, for the Markdown view.
+export function imageMarkdown(src, alt) {
+  const description = alt.replace(/[\\`*_[\]<>|~&!#]/g, "\\$&");
+  const address = src.replace(/</g, "%3C").replace(/>/g, "%3E");
+  return `![${description}](${/[\s()]/.test(address) ? `<${address}>` : address})`;
+}

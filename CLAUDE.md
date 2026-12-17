@@ -29,8 +29,11 @@ README.md is the user guide. Everything about the code is here.
   - `markdown.js` reads and writes Markdown, keeping the source of every block
     that hasn't been edited.
   - `schema.js`, `editor.js`, `commands.js`: the canvas (ProseMirror).
-  - `source-view.js`: the Markdown view (CodeMirror), loaded the first time it is
-    used. `source-commands.js`: the toolbar's commands there.
+  - `source-view.js`: the Markdown view (CodeMirror, reading GitHub's Markdown),
+    loaded the first time it is used. It also says which toolbar buttons show
+    pressed there (`activeFormats`), from the syntax tree at the cursor.
+    `source-commands.js`: the toolbar's commands there, which leave the cursor
+    where you'd type next, as on the canvas.
   - `app.js`: tabs, toolbar, views, outline, popovers, messages, saving.
   - `encoding.js`: a file's bytes to text and back, keeping its encoding and
     each line's ending.
@@ -51,7 +54,9 @@ README.md is the user guide. Everything about the code is here.
 - `Resources/web/` is what ships: `index.html` (markup and styles), fonts, and
   `app.js`, `source-view.js`, `chunk.js` (what those two share), `word.js` and
   `parser.js`, which are built from `web/src/` and committed.
-- `Tests/main.swift` checks the Swift side; `web/test/` the Markdown engine.
+- `Tests/main.swift` checks the Swift side; `web/test/` the Markdown engine and
+  the Markdown view's commands. CodeMirror looks at the page as it loads, so a
+  test that imports `source-view.js` stubs `document` first (`source-enter.test.js`).
 
 ## Build and test
 

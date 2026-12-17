@@ -30,7 +30,7 @@ import {
   removeLink,
   setImage,
 } from "./commands.js";
-import { clearSource, wrapSelection, setLinePrefix, insertBlockText, insertDivider, markdownTable, insertFootnoteText } from "./source-commands.js";
+import { clearSource, wrapSelection, setLinePrefix, insertBlockText, insertDivider, markdownTable, insertFootnoteText, imageMarkdown } from "./source-commands.js";
 import { countWords, countAll } from "./counts.js";
 import { noteKey } from "./footnotes.js";
 import { createZoom, clampZoom } from "./zoom.js";
@@ -400,7 +400,8 @@ const cycleTab = (step) => {
   }
 };
 
-const focusEditor = () => (prefs.view === "markdown" ? source : canvas.view).focus();
+// The side last typed in, in Split view.
+const focusEditor = () => ((sourceActive() && source) || canvas.view).focus();
 
 async function closeTab(tab = cur) {
   if (dialogOpen) return;
@@ -1112,6 +1113,9 @@ const markActive = (name) => (state) => {
   return empty ? !!schema.marks[name].isInSet(state.storedMarks || $from.marks()) : state.doc.rangeHasMark(from, to, schema.marks[name]);
 };
 
+// In the Markdown view, nothing but text goes into a block of code.
+const notInCode = (command) => (view) => !cm.inCode(view.state) && command(view);
+
 const headingCommand = (level) =>
   cmd("Heading " + level, {
     md: "#".repeat(level) + " text",
@@ -1198,8 +1202,16 @@ const COMMANDS = {
     src: (view) => cm.indentMore(view),
     off: (s) => !sourceActive() && !sinkItem(s),
   }),
-  link: cmd("Link", { icon: "link", label: "Link", md: "[text](address)", keys: "Mod-K", ui: () => linkDialog(), src: wrapSelection("[", "](https://)"), on: (s) => !!linkAt(s) }),
-  image: cmd("Image", { icon: "image", label: "Image", md: "![description](address)", ui: () => imageDialog(), src: wrapSelection("![", "](https://)", "description") }),
+  link: cmd("Link", {
+    icon: "link",
+    label: "Link",
+    md: "[text](address)",
+    keys: "Mod-K",
+    ui: () => linkDialog(),
+    src: wrapSelection("[", "](https://)", "text", [2, 10]),
+    on: (s) => !!linkAt(s),
+  }),
+  image: cmd("Image", { icon: "image", label: "Image", md: "![description](address)", ui: () => imageDialog() }),
   quote: cmd("Quote", {
     icon: "quote",
     label: "Quote",
@@ -1219,8 +1231,15 @@ const COMMANDS = {
     on: (s) => s.selection.$from.parent.type === nodes.code_block,
   }),
   table: cmd("Table", { icon: "table", label: "Table", md: "| a | b |", ui: (anchor) => tableDialog(anchor), on: (s) => isInTable(s) }),
-  rule: cmd("Divider", { icon: "minus", label: "Divider", md: "---", cv: insertBlock(nodes.horizontal_rule.create()), src: insertDivider }),
-  footnote: cmd("Footnote", { icon: "asterisk", label: "Footnote", md: "text[^1]", cv: insertFootnote, src: insertFootnoteText }),
+  rule: cmd("Divider", {
+    icon: "minus",
+    label: "Divider",
+    md: "---",
+    cv: insertBlock(nodes.horizontal_rule.create()),
+    // It goes after the line, so after a closing fence is fine.
+    src: (view) => !cm.inCode(view.state, view.state.doc.lineAt(view.state.selection.main.to).to) && insertDivider(view),
+  }),
+  footnote: cmd("Footnote", { icon: "asterisk", label: "Footnote", md: "text[^1]", cv: insertFootnote, src: notInCode(insertFootnoteText) }),
   find: cmd("Find and replace", { icon: "search", keys: "Mod-F", ui: () => (find.isOpen() ? find.close() : find.open()), pressed: () => !!find?.isOpen() }),
 };
 
@@ -1293,15 +1312,17 @@ function paintToolbar() {
   find?.changed();
   const state = canvas.view.state;
   const src = sourceActive();
+  // In the Markdown view, what the Markdown at the cursor is.
+  const here = src && source ? cm.activeFormats(source.state) : null;
   for (const name in toolButtons) {
     const c = COMMANDS[name];
     const button = toolButtons[name];
     if (!c) {
       const parent = state.selection.$from.parent;
-      button.setAttribute("aria-pressed", !src && parent.type === nodes.heading && parent.attrs.level > 3);
+      button.setAttribute("aria-pressed", here ? here.has("h4") || here.has("h5") || here.has("h6") : parent.type === nodes.heading && parent.attrs.level > 3);
       continue;
     }
-    if (c.on || c.pressed) button.setAttribute("aria-pressed", c.pressed ? c.pressed() : !src && c.on(state));
+    if (c.on || c.pressed) button.setAttribute("aria-pressed", c.pressed ? c.pressed() : here ? here.has(name) : !src && c.on(state));
     if (c.off) button.disabled = !!c.off(state);
   }
   paintWhere();
@@ -1487,9 +1508,10 @@ const field = (label, props) => {
 };
 
 // Accept "example.com" and "me@example.com" as well as full addresses.
-const normalizeAddress = (s) => {
+// image: a picture's address, which is never an email address (icon@2x.png).
+const normalizeAddress = (s, image = false) => {
   s = s.trim();
-  if (/^[\w.+-]+@[\w-]+\.[\w.]+$/.test(s)) return "mailto:" + s;
+  if (!image && /^[\w.+-]+@[\w-]+\.[\w.]+$/.test(s)) return "mailto:" + s;
   if (/^[\w-]+(\.[\w-]+)+(\/|$|\?)/.test(s) && !/\.(md|markdown|html?|png|jpe?g|gif|svg|webp|hei[cf]|avif|bmp|tiff?|ico|pdf|txt)$/i.test(s)) return "https://" + s;
   return s;
 };
@@ -1573,13 +1595,16 @@ function linkDialog() {
 }
 
 function imageDialog() {
+  const src = sourceActive();
+  if (src && cm.inCode(source.state)) return toast("Pictures can\u2019t go inside code.");
   const state = canvas.view.state;
-  const existing = state.selection.node?.type === nodes.image ? state.selection.node.attrs : null;
+  const existing = !src && state.selection.node?.type === nodes.image ? state.selection.node.attrs : null;
   const [address, addressField] = field("Address or file path", {
     value: existing?.src || "",
     placeholder: "https:// or pictures/photo.png",
   });
-  const [alt, altField] = field("Description (alt text)", { value: existing?.alt || "", spellcheck: true });
+  const picked = src ? source.state.sliceDoc(source.state.selection.main.from, source.state.selection.main.to) : "";
+  const [alt, altField] = field("Description (alt text)", { value: existing?.alt || (picked.includes("\n") ? "" : picked), spellcheck: true });
   const choose = h("button", {
     type: "button",
     className: "btn",
@@ -1607,11 +1632,25 @@ function imageDialog() {
   );
   form.onsubmit = (e) => {
     e.preventDefault();
-    const src = normalizeAddress(address.value);
-    if (!src) return address.focus();
+    const url = normalizeAddress(address.value, true);
+    if (!url) return address.focus();
     closeMenu();
-    canvas.run(setImage({ src, alt: alt.value, title: existing?.title ?? null }));
+    if (src) {
+      canvasToText();
+      // A selection over several lines isn't the description: the image goes after it.
+      const sel = source.state.selection.main;
+      const from = picked.includes("\n") ? sel.to : sel.from;
+      const to = sel.to;
+      const text = imageMarkdown(url, alt.value);
+      cm.isolate(source);
+      source.dispatch({ changes: { from, to, insert: text }, selection: { anchor: from + text.length } });
+      source.focus();
+    } else canvas.run(setImage({ src: url, alt: alt.value, title: existing?.title ?? null }));
   };
+  if (src) {
+    showPopover(toolButtons.image, form);
+    return address.focus();
+  }
   const { from, to } = state.selection;
   showPopover(existing ? canvas.view.nodeDOM(from) : rangeRect(from, to), form);
   if (!existing) canvas.hold({ from, to });

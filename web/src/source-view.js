@@ -4,7 +4,7 @@ import { EditorView, ViewPlugin, Decoration, keymap, lineNumbers, drawSelection,
 import { history, defaultKeymap, historyKeymap, indentMore, indentLess, isolateHistory } from "@codemirror/commands";
 import { SearchQuery, search, searchKeymap, setSearchQuery, searchPanelOpen, openSearchPanel, closeSearchPanel } from "@codemirror/search";
 import { syntaxHighlighting, syntaxTree, HighlightStyle } from "@codemirror/language";
-import { markdown } from "@codemirror/lang-markdown";
+import { markdown, markdownLanguage, insertNewlineContinueMarkupCommand, deleteMarkupBackward } from "@codemirror/lang-markdown";
 import { tags } from "@lezer/highlight";
 import { h } from "./dom.js";
 import { isAutomatic, refuse } from "./typing.js";
@@ -94,6 +94,92 @@ const sourceTyping = [
   }),
 ];
 
+const continueMarkup = insertNewlineContinueMarkupCommand({ nonTightLists: false });
+const EMPTY_ITEM = /^[\s>]*([-*+]|\d+[.)])(\s+\[[ xX]\])?\s*$/;
+
+// Return continues a list or quote, and on an empty item leaves it, as on the
+// canvas. Leaving a list puts a blank line after it, or what is typed next
+// would join its last item.
+export function enterInMarkdown(view) {
+  const { state } = view;
+  const leaving = state.selection.ranges.length === 1 && EMPTY_ITEM.test(state.doc.lineAt(state.selection.main.head).text);
+  let tr = null;
+  if (!continueMarkup({ state, dispatch: (t) => (tr = t) })) return false;
+  const now = tr.state;
+  const line = now.doc.lineAt(now.selection.main.head);
+  // In a quotation, the blank line keeps the quote's markers.
+  const quote = /^[\s>]*$/.test(line.text) ? line.text : null;
+  const content = (n) => now.doc.line(n).text.replace(/^[\s>]*/, "");
+  if (!leaving || quote == null || line.number === 1 || !content(line.number - 1)) return view.dispatch(tr), true;
+  // One step, so that Undo takes back the whole Return. Items after it get a
+  // blank line too, or a paragraph typed here would take them in.
+  const blank = quote.trimEnd() + now.lineBreak;
+  const below = line.number < now.doc.lines && content(line.number + 1) ? [{ from: line.to, insert: now.lineBreak + quote.trimEnd() }] : [];
+  view.dispatch({
+    changes: tr.changes.compose(now.changes([{ from: line.from, insert: blank }, ...below])),
+    selection: { anchor: line.to + blank.length },
+    scrollIntoView: true,
+    userEvent: "input",
+  });
+  return true;
+}
+
+// Whether either end of the selection is in a block of code, where Markdown is
+// only text.
+// at: just the place where something would go after it, instead.
+export function inCode(state, at = null) {
+  const tree = syntaxTree(state);
+  const { from, to } = state.selection.main;
+  const code = (pos, side) => {
+    for (let node = tree.resolveInner(pos, side); node; node = node.parent) if (node.name === "FencedCode" || node.name === "CodeBlock") return true;
+    return false;
+  };
+  // A fence that is never closed runs on to the end.
+  const unclosed = (pos) => {
+    for (let node = tree.resolveInner(pos, -1); node; node = node.parent)
+      if (node.name === "FencedCode") return node.to === pos && node.getChildren("CodeMark").length < 2;
+    return false;
+  };
+  return at != null ? code(at, 1) || unclosed(at) : [from, to].some((pos) => code(pos, -1) || code(pos, 1));
+}
+
+const FORMATS = {
+  Paragraph: "text",
+  Task: "text",
+  StrongEmphasis: "bold",
+  Emphasis: "italic",
+  Strikethrough: "strike",
+  InlineCode: "code",
+  Autolink: "link",
+  Blockquote: "quote",
+  FencedCode: "codeblock",
+  CodeBlock: "codeblock",
+  Table: "table",
+};
+
+// The toolbar's commands that apply where the cursor is, as on the canvas: the
+// block it is in, the innermost list, and the marks around it.
+export function activeFormats(state) {
+  const on = new Set();
+  const { head } = state.selection.main;
+  // At the start of a line, the line's own block, not the end of the one before.
+  const side = head === state.doc.lineAt(head).from ? 1 : -1;
+  let list = false;
+  for (let node = syntaxTree(state).resolveInner(head, side); node; node = node.parent) {
+    if (FORMATS[node.name]) on.add(FORMATS[node.name]);
+    // A link has somewhere to go: [text] alone, or a footnote's [^1], doesn't.
+    if (node.name === "Link" && (node.getChild("URL") || node.getChild("LinkLabel")) && state.sliceDoc(node.from, node.from + 2) !== "[^") on.add("link");
+    if (node.name === "URL" && node.parent?.name !== "Link" && node.parent?.name !== "Image") on.add("link");
+    const heading = /^(?:ATX|Setext)Heading(\d)$/.exec(node.name);
+    if (heading) on.add("h" + heading[1]);
+    if (node.name === "ListItem" && !list) {
+      list = true;
+      on.add(node.getChild("Task") ? "task" : node.parent?.name === "OrderedList" ? "ordered" : "bullet");
+    }
+  }
+  return on;
+}
+
 // menuKeys: the shortcuts that belong to the menu bar. onEdit(): it was typed
 // in. onSelect(update): its text, selection or focus changed.
 export function createSource(parent, { menuKeys, onEdit, onSelect }) {
@@ -105,13 +191,15 @@ export function createSource(parent, { menuKeys, onEdit, onSelect }) {
     drawSelection(),
     highlightActiveLine(),
     EditorView.lineWrapping,
-    markdown(),
+    markdown({ base: markdownLanguage, addKeymap: false }),
     syntaxHighlighting(sourceHighlight),
     sourceSearch,
     sourceTyping,
     sourceTheme,
     EditorView.contentAttributes.of({ "aria-label": "Markdown source", spellcheck: "true" }),
     keymap.of([
+      { key: "Enter", run: enterInMarkdown },
+      { key: "Backspace", run: deleteMarkupBackward },
       ...[...defaultKeymap, ...searchKeymap, ...historyKeymap].filter(notInMenu),
       { key: "Tab", run: indentMore, shift: indentLess },
     ]),
