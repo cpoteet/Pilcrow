@@ -115,6 +115,9 @@ const slug = (text) =>
     .trim()
     .replace(/\s/g, "-");
 
+// No room between this paragraph and the next one of its style.
+const CLOSE_UP = '<w:contextualSpacing w:val="1"/>';
+
 const linkOf = (node) => node.marks.find((m) => m.type.name === "link");
 
 // doc: the canvas document. font: sans, serif or mono. paper: letter or a4.
@@ -291,7 +294,7 @@ export async function toWord(doc, { title, font, paper, picture, link }) {
 
   // at: where a block goes. left: its indent; width: the room it has; style:
   // what plain paragraphs are; item: the list item it starts, until it is used.
-  function paragraph(content, at, style, { align, loose } = {}) {
+  function paragraph(content, at, style, align) {
     const item = at.item;
     at.item = null;
     const box = item && item.checked !== null;
@@ -302,7 +305,7 @@ export async function toWord(doc, { title, font, paper, picture, link }) {
       (style ? `<w:pStyle w:val="${style}"/>` : "") +
       (counted ? `<w:numPr><w:ilvl w:val="${item.level}"/><w:numId w:val="${item.list}"/></w:numPr>` : "") +
       (indented || "") +
-      (at.listed && style !== "CodeBlock" ? `<w:contextualSpacing w:val="${loose ?? !at.tight ? 0 : 1}"/>` : "") +
+      (at.listed && style !== "CodeBlock" ? (at.tight ? CLOSE_UP : '<w:contextualSpacing w:val="0"/>') : "") +
       (align === "center" || align === "right" ? `<w:jc w:val="${align}"/>` : "");
     return `<w:p>${props && `<w:pPr>${props}</w:pPr>`}${box ? checkbox(item.checked) + (counted ? run(" ") : "<w:r><w:tab/></w:r>") : ""}${content}</w:p>`;
   }
@@ -362,7 +365,10 @@ export async function toWord(doc, { title, font, paper, picture, link }) {
     const inside = { ...at, left, width: at.width - (left - at.left), level, listed: true, tight: node.attrs.tight, style: at.style || "ListParagraph" };
     let out = "";
     node.forEach((item) => (out += blocks(item, Object.assign(inside, { item: { list: id, level, checked: item.attrs.checked } }))));
-    return out;
+    // Word would leave no room between this list and one right after it.
+    if (at.level >= 0) return out;
+    const last = out.lastIndexOf("<w:p>");
+    return out.slice(0, last) + out.slice(last).replace(CLOSE_UP, '<w:contextualSpacing w:val="0"/>');
   }
 
   function table(node, at) {
@@ -383,7 +389,7 @@ export async function toWord(doc, { title, font, paper, picture, link }) {
       row.forEach((cell, _at, c) => {
         const inside = { part: at.part, left: 0, width: widths[c] - 216, level: -1, style: "TableText" };
         let content = "";
-        cell.forEach((p) => (content += paragraph(inline(p, inside, !r), inside, "TableText", { align: cell.attrs.align })));
+        cell.forEach((p) => (content += paragraph(inline(p, inside, !r), inside, "TableText", cell.attrs.align)));
         cells += `<w:tc><w:tcPr><w:tcW w:w="${widths[c]}" w:type="dxa"/>${r ? "" : '<w:shd w:val="clear" w:color="auto" w:fill="F3F3F3"/>'}</w:tcPr>${content}</w:tc>`;
       });
       rows += `<w:tr><w:trPr><w:cantSplit/>${r ? "" : "<w:tblHeader/>"}</w:trPr>${cells}</w:tr>`;

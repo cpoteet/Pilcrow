@@ -40,6 +40,9 @@ test("headings, quotations and code use Word's styles", async () => {
 });
 
 test("lists are Word's own, and numbered ones keep their start", async () => {
+  // Two lists in a row have room between them.
+  assert.deepEqual((await body("- a\n- b\n\n1. c\n2. d\n")).match(/contextualSpacing w:val="\d/g).map((s) => s.at(-1)), ["1", "0", "1", "0"]);
+  assert.deepEqual((await body("- a\n  1. b\n\n  2. c\n")).match(/contextualSpacing w:val="\d/g).map((s) => s.at(-1)), ["1", "0", "0"]);
   const files = await word("- a\n  1. b\n\n5. c\n\n- [x] done\n- [ ] not\n");
   const xml = files["word/document.xml"];
   assert.match(xml, /<w:ilvl w:val="0"\/><w:numId w:val="1"\/>/);
