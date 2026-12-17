@@ -291,7 +291,12 @@ function savedWhere() {
 }
 
 // Put new text in the current tab, as if just opened.
+// The tour shown on the very first launch. A file opened then, from Finder
+// say, goes beside it rather than in its place, or the tour would never be seen.
+let firstTour = null;
+
 function resetTab(text, { tree, ...props } = {}) {
+  if (cur === firstTour) firstTour = null;
   closeMenu();
   clearTimeout(canvasTimer);
   clearTimeout(sourceTimer);
@@ -319,7 +324,7 @@ function openInTab(text, props) {
   commitTitle();
   // Before the tab is put away, so it doesn't keep the popover's mark.
   closeMenu();
-  if (isDisposable(cur)) return resetTab(text, props);
+  if (isDisposable(cur) && !(cur === firstTour && cur.sample)) return resetTab(text, props);
   stashTab();
   const tab = makeTab();
   tabs.splice(tabs.indexOf(cur) + 1, 0, tab);
@@ -419,6 +424,7 @@ async function closeTab(tab = cur) {
     canvasTimer = sourceTimer = backupTimer = 0;
   }
   tabs.splice(i, 1);
+  if (tab === firstTour) firstTour = null;
   storage.drop("tab." + tab.id);
   if (tab === cur) {
     switchTab(tabs[Math.min(i, tabs.length - 1)], true);
@@ -583,6 +589,25 @@ function showUpdate([version, page]) {
   bar.hidden = false;
 }
 
+// Once a file has been opened or saved, offer to open Markdown files in
+// Pilcrow, in the status bar, until the offer is taken or dismissed.
+let offered = storage.get("offeredDefault", false);
+async function offerDefault() {
+  if (offered) return;
+  offered = true;
+  if (await call("isDefault").catch(() => true)) return;
+  const bar = $("#offer");
+  const done = () => {
+    storage.set("offeredDefault", true);
+    bar.hidden = true;
+  };
+  const close = h("button", { type: "button", className: "x", html: icons.x, aria: { label: "Dismiss" }, onclick: done });
+  const take = h("button", { type: "button", html: icons["file-check"] }, h("span", {}, "Make ", h("i", {}, "Pilcrow the "), "default for Markdown"));
+  take.onclick = async () => (await makeDefault()) && done();
+  bar.replaceChildren(take, close);
+  bar.hidden = false;
+}
+
 // Why tabs can't be backed up, for as long as they can't. null when they can.
 function showBackupProblem(message) {
   const bar = $("#problem");
@@ -632,6 +657,7 @@ const recents = () => storage.get("recents", []);
 const addRecent = (path) => {
   storage.set("recents", [path, ...recents().filter((p) => p !== path)].slice(0, 12));
   updateMenu();
+  offerDefault();
 };
 
 const PERMANENT = /^(ENOENT|EISDIR|ENOTDIR|EFBIG|EINVAL|ELOOP|ENAMETOOLONG)\b/;
@@ -1023,8 +1049,11 @@ async function makeDefault() {
   try {
     await call("makeDefault");
     toast("Markdown files now open in Pilcrow.");
+    $("#offer").hidden = true;
+    return true;
   } catch (e) {
     toast(`macOS didn\u2019t change it: ${errText(e)}`);
+    return false;
   }
 }
 
@@ -2660,7 +2689,10 @@ if (tabs.length) {
   // Nothing was open: the tour on the very first launch, then a blank page.
   tabs.push(cur);
   if (savedTabs || storage.get("toured", false)) resetTab("");
-  else resetTab(SAMPLE, { name: "A tour of Pilcrow", sample: true });
+  else {
+    resetTab(SAMPLE, { name: "A tour of Pilcrow", sample: true });
+    firstTour = cur;
+  }
 }
 storage.set("toured", true);
 {

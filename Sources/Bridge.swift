@@ -183,6 +183,9 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply {
             )
             return nil
 
+        case "isDefault":
+            return FileOps.isDefaultApp()
+
         case "makeDefault":
             try await FileOps.makeDefaultApp()
             return nil
