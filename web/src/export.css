@@ -15,8 +15,9 @@ code{font:.86em/1.5 var(--mono);background:var(--wash);border-radius:4px;padding
 pre{background:var(--wash);border-radius:8px;padding:14px;overflow-x:auto;font:.84em/1.6 var(--mono)}pre code{font:inherit;background:none;padding:0}
 pre.rawblock{background:none;border:1px dashed var(--line);color:var(--soft)}
 hr{border:0;border-top:2px solid var(--line);margin:1.9em 0}img{max-width:100%;border-radius:4px}
-table{border-collapse:collapse;width:100%;font-size:.94em}th,td{border:1px solid var(--line);padding:7px 11px;text-align:left;vertical-align:top}th{background:var(--wash);font-weight:650}
+table{display:block;overflow-x:auto;border-collapse:separate;border-spacing:0;font-size:.94em}tbody{display:table;width:100%}tr:first-child>*{border-top-width:1px}tr>:first-child{border-left-width:1px}th,td{border:0 solid var(--line);border-width:0 1px 1px 0;padding:7px 11px;text-align:left;vertical-align:top}th{background:var(--wash);font-weight:650}
+:is(td,th) :is(code,a){overflow-wrap:anywhere}:is(td,th):has(code,a)::before{content:"";display:block;width:7em}
 .fr{color:var(--accent);font-weight:600;font-size:.72em}.fn{display:flex;gap:10px;font-size:.88em;color:var(--soft);border-top:1px solid var(--line);padding-top:.7em}.fn+.fn{border:0;padding-top:0}.fnl{color:var(--accent);font-weight:600}.fn p{margin:0 0 .5em}.fn p:last-child{margin:0}.fr a,.fnb{text-decoration:none}.fnb{align-self:flex-end}:target{background:var(--wash);border-radius:4px}
 .hljs-comment,.hljs-quote{color:var(--soft);font-style:italic}.hljs-keyword,.hljs-selector-tag,.hljs-built_in,.hljs-type,.hljs-tag,.hljs-name{color:var(--accent)}.hljs-string,.hljs-attr,.hljs-symbol,.hljs-addition{color:var(--string)}.hljs-number,.hljs-literal,.hljs-title,.hljs-section{color:var(--num)}
 @media(prefers-reduced-motion:no-preference){html{scroll-behavior:smooth}}
-@media print{:root{color-scheme:light}main{max-width:none;padding:0}pre,table,img{break-inside:avoid}}
+@media print{:root{color-scheme:light}main{max-width:none;padding:0}pre,table,img{break-inside:avoid}table{overflow:visible}:is(td,th){overflow-wrap:anywhere}:is(td,th):has(code,a)::before{display:none}}
