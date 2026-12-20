@@ -45,6 +45,7 @@ import { createFiles } from "./files.js";
 import { createSlash } from "./slash.js";
 import { createFind } from "./find.js";
 import { createReference } from "./reference.js";
+import { dragTabs, tabDragging } from "./tab-drag.js";
 import { safeLink, toPage, toRichText } from "./export.js";
 import SAMPLE from "./sample.md";
 
@@ -445,7 +446,7 @@ function paintTabs() {
   const label = (t) =>
     names.filter((n) => n === t.name).length > 1 && t.path ? `${t.name} (${basename(dirname(t.path)) || "/"})` : t.name;
   const key = JSON.stringify(tabs.map((t) => [t.id, label(t), isDirty(t) && !t.sample, t === cur]));
-  if (key === paintedTabs) return;
+  if (key === paintedTabs || tabDragging()) return;
   paintedTabs = key;
   const bar = $("#tabs");
   bar.hidden = tabs.length < 2;
@@ -483,6 +484,7 @@ function paintTabs() {
         "div",
         {
           className: "tabw" + (on ? " on" : ""),
+          data: { id: t.id },
           onauxclick: (e) => {
             if (e.button === 1) {
               e.preventDefault();
@@ -498,6 +500,17 @@ function paintTabs() {
   );
   bar.querySelector(".on")?.scrollIntoView({ block: "nearest", inline: "nearest" });
 }
+
+dragTabs($("#tabs"), (ids) => {
+  const byId = new Map(tabs.map((t) => [t.id, t]));
+  // A tab opened or closed mid-drag leaves the order as it is.
+  if (ids && ids.length === tabs.length && ids.every((id) => byId.has(id))) {
+    tabs.splice(0, tabs.length, ...ids.map((id) => byId.get(id)));
+    saveTabList();
+  }
+  paintTabs();
+  focusEditor();
+});
 
 // ---------------------------------------------------------------- dialogs, toasts, errors
 
@@ -1527,8 +1540,8 @@ document.addEventListener(
 addEventListener(
   "keydown",
   (e) => {
-    // The slash menu and the quick reference see to their own Escape.
-    if (e.key === "Escape" && (slash.isOpen() || reference.isOpen())) return;
+    // The slash menu, the quick reference and a tab drag see to their own Escape.
+    if (e.key === "Escape" && (slash.isOpen() || reference.isOpen() || tabDragging())) return;
     if (e.key === "Escape" && openMenu) {
       e.preventDefault();
       closeMenu();

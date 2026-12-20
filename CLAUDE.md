@@ -41,6 +41,8 @@ README.md is the user guide. Everything about the code is here.
   - `encoding.js`: a file's bytes to text and back, keeping its encoding and
     each line's ending.
   - `files.js`: the Files tab. `find.js`: find and replace, for both views.
+  - `tab-drag.js`: dragging tabs to reorder them, with pointer events, since
+    HTML drag and drop would reach the app as a file dropped on the window.
   - `languages.js`: the code block languages the language field offers, by name.
   - `slash.js`: the menu that typing "/" opens. `clear.js`: Clear Formatting,
     one set of rules for both views.

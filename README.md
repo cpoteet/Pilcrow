@@ -49,6 +49,8 @@ The **Outline** tab lists your headings and highlights where you are. Click one 
 
 To rename a file, click its name at the top of the window and type a new one.
 
+Drag a tab sideways to put your open documents in another order.
+
 ### Find and replace
 
 Press ⌘F. Matches light up as you type, and **Aa** makes capitals count.
