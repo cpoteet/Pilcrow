@@ -59,7 +59,7 @@ Press ⌘F. Matches light up as you type, and **Aa** makes capitals count.
 
 ### Links, images and tables
 
-Select some text and press ⌘K to add a link. For pictures, use the **Image** button and choose a file or paste a web address. The **Table** button lets you pick a size, and a small bar above the table adds and removes rows and columns.
+Select some text and press ⌘K to add a link. For pictures, use the **Image** button and choose a file or paste a web address. The **Table** button lets you pick a size, and the **⋯** button beside a table adds, aligns and removes rows and columns.
 
 ### Sharing
 

@@ -52,6 +52,10 @@ import SAMPLE from "./sample.md";
 
 // ---------------------------------------------------------------- helpers
 
+const LANGUAGE_LIST = LANGUAGES.map(([id, name, also]) => ({ name, spellings: [name.toLowerCase(), id, ...also] })).sort((x, y) =>
+  x.name.localeCompare(y.name),
+);
+
 // In the order the menu bar has them.
 const MODIFIERS = ["Ctrl", "Alt", "Shift", "Mod"];
 const keyLabel = (keys) =>
@@ -252,7 +256,7 @@ function backup(tab = cur) {
     const ends = ({ anchor, head }) => [anchor, head];
     tab.sel = { canvas: ends(pm.selection), source: cms ? ends(cms.selection.main) : tab.sel?.source || [0, 0] };
   }
-  storage.set("tab." + tab.id, { text, saved: saved === text ? null : saved, name, path, fmt, mtime, sample, sel: tab.sel });
+  storage.set("tab." + tab.id, { text, saved: saved === text ? null : saved, name, path, fmt, mtime, sample, afresh: sample || undefined, sel: tab.sel });
 }
 
 const saveTabList = () => storage.set("tabs", { ids: tabs.map((t) => t.id), active: cur.id });
@@ -274,7 +278,7 @@ function paintState() {
   const now = saveStatus?.tab === cur && (saveStatus.text !== "Saved" || !dirty) && saveStatus.text;
   state.className = now ? "now" : dirty || cur.gone ? "dirty" : "";
   state.textContent =
-    now || (cur.sample && !dirty ? "Sample document" : cur.gone ? "Moved or deleted" : cur.path ? (dirty ? "Edited" : "Saved") : dirty ? "Not saved yet" : "");
+    now || (cur.sample ? (dirty ? "Changes to the tour aren\u2019t kept" : "Sample document") : cur.gone ? "Moved or deleted" : cur.path ? (dirty ? "Edited" : "Saved") : dirty ? "Not saved yet" : "");
   call("documentState", { name: cur.name, path: cur.path, edited: tabs.some((t) => isDirty(t) && !t.sample) }).catch(() => {});
   files?.mark();
   paintProblems();
@@ -418,7 +422,7 @@ async function closeTab(tab = cur) {
   commitTitle();
   await renaming;
   if (tab === cur) flushEdits();
-  if (isDirty(tab)) {
+  if (isDirty(tab) && !tab.sample) {
     switchTab(tab);
     if (!(await confirmDiscard())) return;
   }
@@ -1416,7 +1420,10 @@ function buildToolbar() {
               aria: { label: "More headings", haspopup: "menu" },
             }));
             more.onmousedown = (e) => e.preventDefault();
-            more.onclick = () => menuList(more, ["h4", "h5", "h6"].map((k) => [COMMANDS[k].name, () => runCommand(k), COMMANDS[k].md.split(" ")[0]]));
+            more.onclick = () => {
+              menuList(more, ["h4", "h5", "h6"].map((k) => [k.toUpperCase(), () => runCommand(k)])).classList.add("narrow");
+              placeMenu(more);
+            };
             return more;
           }
           const c = COMMANDS[name];
@@ -1532,6 +1539,10 @@ function showMenu(anchor, ...children) {
   openMenu = h("div", { className: "menu" }, ...children);
   menuButton = anchor.matches?.("button") ? anchor : null;
   document.body.append(openMenu);
+  return placeMenu(anchor);
+}
+
+function placeMenu(anchor) {
   const r = anchor.getBoundingClientRect ? anchor.getBoundingClientRect() : anchor;
   const w = openMenu.offsetWidth;
   const hgt = openMenu.offsetHeight;
@@ -1545,10 +1556,9 @@ const within = (n, low, high) => Math.max(low, Math.min(high, n));
 // Put a popover above or below what it is about, centred on it where there is
 // room, with its arrow pointing there. r: { left, right, top, bottom }, plus
 // topX and bottomX when the arrow should point elsewhere than the middle.
-// left: where the popover is to stay, with only its arrow moving.
-function point(box, r, { above, area = { left: 0, right: innerWidth }, left: stay }) {
+function point(box, r, { above, area = { left: 0, right: innerWidth } }) {
   const x = (above ? r.topX : r.bottomX) ?? (r.left + r.right) / 2;
-  const left = stay ?? within(x - box.offsetWidth / 2, area.left + 8, Math.max(area.left + 8, area.right - box.offsetWidth - 8));
+  const left = within(x - box.offsetWidth / 2, area.left + 8, Math.max(area.left + 8, area.right - box.offsetWidth - 8));
   box.style.left = left + "px";
   box.style.top = (above ? r.top - box.offsetHeight - 10 : r.bottom + 10) + "px";
   let arrow = box.querySelector(":scope>.arrow");
@@ -1790,7 +1800,7 @@ function imageDialog() {
 
 function tableDialog(anchor) {
   const src = sourceActive();
-  if (!src && isInTable(canvas.view.state)) return toast("You\u2019re in a table. Add rows and columns from the bar above it.");
+  if (!src && isInTable(canvas.view.state)) return tableMenu();
   const note = h("p", { textContent: "Pick a size" });
   const grid = h("div", { className: "grid" });
   const cells = [];
@@ -1822,29 +1832,74 @@ function tableDialog(anchor) {
   cells[18].focus({ preventScroll: true });
 }
 
-// ---------------------------------------------------------------- the floating bar (links, images, tables)
+// ---------------------------------------------------------------- the floating bar (links, images)
 
 const bubble = h("div", { className: "bub", hidden: true });
 document.body.append(bubble);
 bubble.onmousedown = (e) => {
   if (!e.target.closest("a")) e.preventDefault();
 };
-bubble.onpointerleave = () => paintBubble();
 let bubbleKey = "";
 
-const iconButton = (icon, label, command, pressed) =>
-  h("button", {
-    type: "button",
-    html: icons[icon],
-    title: label,
-    aria: { label, ...(pressed == null ? {} : { pressed }) },
-    onclick: () => canvas.run(command),
-  });
+// ---------------------------------------------------------------- the table's button and menu
 
-const addButton = (text, label, command) =>
-  h("button", { type: "button", textContent: "+ " + text, title: label, aria: { label }, onclick: () => canvas.run(command) });
+const tableButton = h("button", {
+  type: "button",
+  className: "tablebtn",
+  html: icons.ellipsis,
+  title: "Table",
+  hidden: true,
+  aria: { label: "Table", haspopup: "menu", expanded: "false" },
+});
+document.body.append(tableButton);
+tableButton.onmousedown = (e) => e.preventDefault();
+tableButton.onclick = () => tableMenu();
+
+function tableMenu() {
+  const state = canvas.view.state;
+  if (!isInTable(state)) return;
+  const cell = ancestor(state, ["table_cell", "table_header"]);
+  const align = cell?.node.attrs.align || state.selection.$headCell?.nodeAfter?.attrs.align || null;
+  const t = tableCommands;
+  const item = (label, command, on) => [label, () => canvas.run(command), on ? h("i", { html: icons.check }) : null];
+  menuList(tableButton, [
+    item("Add row above", t.addRowBefore),
+    item("Add row below", t.addRowAfter),
+    item("Add column before", t.addColumnBefore),
+    item("Add column after", t.addColumnAfter),
+    "-",
+    item("Align column left", alignColumn("left"), align === "left"),
+    item("Center column", alignColumn("center"), align === "center"),
+    item("Align column right", alignColumn("right"), align === "right"),
+    "-",
+    item("Delete row", t.deleteRow),
+    item("Delete column", t.deleteColumn),
+    item("Delete table", t.deleteTable),
+  ]);
+  tableButton.ariaExpanded = "true";
+}
+
+// Just right of the table's top corner, where it covers nothing.
+function paintTableButton() {
+  const { view } = canvas;
+  const menuUp = openMenu && menuButton === tableButton;
+  const table = prefs.view !== "markdown" && (view.hasFocus() || menuUp) && isInTable(view.state) && ancestor(view.state, ["table"]);
+  const dom = table && view.nodeDOM(table.pos);
+  const wrap = dom?.getBoundingClientRect?.();
+  const grid = (dom?.matches?.("table") ? dom : dom?.querySelector?.("table"))?.getBoundingClientRect();
+  const desk = $("#desk").getBoundingClientRect();
+  const size = 26;
+  if (!wrap || !grid || grid.bottom < desk.top + size || grid.top > desk.bottom - size) {
+    tableButton.hidden = true;
+    return;
+  }
+  tableButton.hidden = false;
+  tableButton.style.left = Math.min(Math.min(grid.right, wrap.right) + 8, desk.right - size - 6) + "px";
+  tableButton.style.top = within(grid.top, desk.top + 6, grid.bottom - size) + "px";
+}
 
 function paintBubble() {
+  paintTableButton();
   const state = canvas.view.state;
   const view = canvas.view;
   let key = "";
@@ -1880,36 +1935,6 @@ function paintBubble() {
         h("button", { type: "button", textContent: "Edit", onclick: linkDialog }),
         h("button", { type: "button", textContent: "Remove", onclick: () => canvas.run((s, d) => removeLink(linkAt(s))(s, d)) }),
       ];
-    } else if (isInTable(state)) {
-      const table = ancestor(state, ["table"]);
-      const cell = ancestor(state, ["table_cell", "table_header"]);
-      const align = cell?.node.attrs.align || state.selection.$headCell?.nodeAfter?.attrs.align || null;
-      key = "t" + align;
-      rect = view.nodeDOM(table.pos)?.getBoundingClientRect?.();
-      // The row and column buttons are about the cell the cursor is in.
-      const at = cell && view.nodeDOM(cell.pos)?.getBoundingClientRect?.();
-      if (rect && at) rect = { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom, topX: (at.left + at.right) / 2 };
-      const t = tableCommands;
-      build = () => [
-        addButton("Row \u2191", "Add row above", t.addRowBefore),
-        addButton("Row \u2193", "Add row below", t.addRowAfter),
-        addButton("Column \u2190", "Add column before", t.addColumnBefore),
-        addButton("Column \u2192", "Add column after", t.addColumnAfter),
-        h("i"),
-        iconButton("align-left", "Align column left", alignColumn("left"), align === "left"),
-        iconButton("align-center", "Center column", alignColumn("center"), align === "center"),
-        iconButton("align-right", "Align column right", alignColumn("right"), align === "right"),
-        h("i"),
-        h("button", { type: "button", textContent: "Delete row", onclick: () => canvas.run(t.deleteRow) }),
-        h("button", { type: "button", textContent: "Delete column", onclick: () => canvas.run(t.deleteColumn) }),
-        h("button", {
-          type: "button",
-          html: icons["trash-2"],
-          title: "Delete table",
-          aria: { label: "Delete table" },
-          onclick: () => canvas.run(t.deleteTable),
-        }),
-      ];
     }
   }
   const desk = $("#desk").getBoundingClientRect();
@@ -1918,16 +1943,13 @@ function paintBubble() {
     bubbleKey = "";
     return;
   }
-  // Under the pointer the bar for a table stays put, or a second click on Delete
-  // row would land on Delete column.
-  const stay = key[0] === "t" && bubbleKey[0] === "t" && bubble.matches(":hover") ? parseFloat(bubble.style.left) : undefined;
   if (key !== bubbleKey || bubble.hidden) {
     bubble.replaceChildren(...build());
     bubbleKey = key;
     bubble.hidden = false;
   }
   const above = !rect.below;
-  point(bubble, rect, { above, area: desk, left: stay });
+  point(bubble, rect, { above, area: desk });
   // Scrolled half out of view, it stays at the edge and points at nothing.
   const top = parseFloat(bubble.style.top);
   const kept = within(top, desk.top + 6, Math.max(desk.top + 6, desk.bottom - bubble.offsetHeight - 6));
@@ -2541,7 +2563,11 @@ const actions = {
   makeDefault,
   tour: () => {
     flushEdits();
-    openInTab(SAMPLE, { name: "A tour of Pilcrow", sample: true });
+    const tour = tabs.find((t) => t.sample);
+    if (tour) {
+      switchTab(tour);
+      resetTab(SAMPLE, { name: "A tour of Pilcrow", sample: true });
+    } else openInTab(SAMPLE, { name: "A tour of Pilcrow", sample: true });
     focusEditor();
   },
   reference: () => reference.open(),
@@ -2617,7 +2643,65 @@ addEventListener("error", (e) => {
   }
 });
 
-$("#langs").append(...LANGUAGES.map(([, name]) => name).sort((x, y) => x.localeCompare(y)).map((name) => h("option", { value: name })));
+
+// The code block's language list: all of it, or what matches the text typed in the field.
+const languageMenu = (() => {
+  let menu = null;
+  let choices = [];
+  let active = 0;
+  const isOpen = () => !!menu && openMenu === menu;
+  // -1 highlights nothing, so Return keeps what the field has.
+  const highlight = (index) => {
+    choices[active]?.classList.remove("active");
+    active = index < 0 ? -1 : within(index, 0, choices.length - 1);
+    choices[active]?.classList.add("active");
+    choices[active]?.scrollIntoView({ block: "nearest" });
+  };
+  // Exact spellings first, then names; short names from two letters, and the middle of a name from three.
+  const matching = (typed) => {
+    const q = typed.trim().toLowerCase();
+    const tests = [
+      (l) => l.spellings.includes(q),
+      (l) => l.spellings[0].startsWith(q),
+      (l) => q.length > 1 && l.spellings.some((s) => s.startsWith(q)),
+      (l) => q.length > 2 && l.spellings[0].includes(q),
+    ];
+    const found = [];
+    for (const test of tests) for (const l of LANGUAGE_LIST) if (!found.includes(l) && test(l)) found.push(l);
+    return found;
+  };
+  return {
+    isOpen,
+    // typed: what the field has once it has been typed in; until then, the whole list.
+    open(anchor, { current, typed, choose }) {
+      const check = (on) => (on ? h("i", { html: icons.check }) : null);
+      const all = !typed?.trim();
+      const found = all ? LANGUAGE_LIST : matching(typed);
+      menu = menuList(anchor, [
+        ...(all ? [["Plain text", () => choose(""), check(!current)], "-"] : []),
+        ...found.map(({ name }) => [name, () => choose(name), check(name === current)]),
+        ...(found.length ? [] : [`Return keeps \u201C${typed.trim()}\u201D as typed`]),
+      ]);
+      // The field keeps the cursor, so typing goes on filtering.
+      menu.onmousedown = (e) => e.preventDefault();
+      menu.classList.add("short");
+      placeMenu(anchor.parentNode);
+      choices = [...menu.querySelectorAll(":scope>button")];
+      const ticked = choices.findIndex((b) => b.querySelector("i"));
+      active = -1;
+      highlight(typed == null ? ticked : 0);
+      if (all) choices[Math.max(ticked, 0)]?.scrollIntoView({ block: "center" });
+    },
+    close: () => isOpen() && closeMenu(),
+    move: (step) => highlight(Math.max(active + step, 0)),
+    // Choose the highlighted language; false when there is none.
+    pick() {
+      const choice = isOpen() ? choices[active] : null;
+      choice?.click();
+      return !!choice;
+    },
+  };
+})();
 
 // What "/" offers: the blocks on the toolbar, and other names for them.
 const SLASH = {
@@ -2658,6 +2742,7 @@ canvas = createEditor($("#sheet"), {
   onChange: scheduleCanvasToText,
   resolveImage: (src) => resolveImage(src, cur.path),
   copyText,
+  languageMenu,
   openLink: (href) => {
     const safe = safeHref(href);
     if (safe) openURL(safe);
@@ -2670,8 +2755,6 @@ canvas = createEditor($("#sheet"), {
     if (!canvas || !find) return;
     if (docChanged) {
       paintOutline();
-      const doc = canvas.view.state.doc;
-      canvas.view.dom.classList.toggle("blank", doc.childCount === 1 && doc.firstChild.type === nodes.paragraph && !doc.firstChild.content.size);
       paintWords();
     }
     paintToolbar();
@@ -2879,10 +2962,14 @@ if (prefs.view !== "canvas") {
 }
 const savedTabs = storage.get("tabs", null);
 for (const id of savedTabs?.ids || []) {
-  const tab = restore(storage.get("tab." + id, null), id);
-  // A tour nobody wrote in isn't work to bring back.
-  if (tab?.sample && !isDirty(tab)) storage.drop("tab." + id);
-  else if (tab) tabs.push(tab);
+  const saved = storage.get("tab." + id, null);
+  const tab = restore(saved, id);
+  // The tour starts afresh; one edited under 1.3.0 or earlier is kept, as an unsaved document.
+  if (tab?.sample && (saved.afresh || !isDirty(tab))) storage.drop("tab." + id);
+  else if (tab) {
+    tab.sample = false;
+    tabs.push(tab);
+  }
 }
 if (tabs.length) {
   const active = tabs.find((t) => t.id === savedTabs?.active) || tabs[0];

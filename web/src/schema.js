@@ -23,9 +23,26 @@ const tables = tableNodes({
 });
 
 // Cells past the header's, which GitHub doesn't show: their Markdown, kept for writing.
-tables.table_row = { ...tables.table_row, attrs: { extra: { default: null } } };
+tables.table_row = {
+  ...tables.table_row,
+  attrs: { extra: { default: null } },
+  parseDOM: [{ tag: "tr", getAttrs: (dom) => ({ extra: extraCells(dom.getAttribute("data-extra")) }) }],
+  toDOM: (node) => ["tr", node.attrs.extra ? { "data-extra": JSON.stringify(node.attrs.extra) } : {}, 0],
+};
+
+// The extra cells a copied row carries, if they are what Pilcrow wrote.
+function extraCells(json) {
+  try {
+    const cells = JSON.parse(json);
+    return Array.isArray(cells) && cells.length && cells.every((cell) => typeof cell === "string") ? cells : null;
+  } catch {
+    return null;
+  }
+}
 
 const tight = { tight: { default: true } };
+// Pilcrow's own copies say so; elsewhere, items without paragraphs are.
+const isTight = (list) => list.classList.contains("tight") || !list.querySelector(":scope>li>p");
 
 export const schema = new Schema({
   nodes: {
@@ -101,14 +118,23 @@ export const schema = new Schema({
       code: true,
       defining: true,
       isolating: true,
-      toDOM: () => ["pre", { class: "rawblock front", "data-label": "Front matter" }, ["code", 0]],
+      parseDOM: [
+        {
+          tag: "pre.front",
+          preserveWhitespace: "full",
+          priority: 60,
+          contentElement: "code",
+          getAttrs: (dom) => ({ kind: dom.getAttribute("data-kind") === "toml" ? "toml" : "yaml" }),
+        },
+      ],
+      toDOM: (node) => ["pre", { class: "rawblock front", "data-label": "Front matter", "data-kind": node.attrs.kind }, ["code", 0]],
     },
 
     bullet_list: {
       attrs: tight,
       content: "list_item+",
       group: "block",
-      parseDOM: [{ tag: "ul", getAttrs: (dom) => ({ tight: !dom.querySelector(":scope>li>p") }) }],
+      parseDOM: [{ tag: "ul", getAttrs: (dom) => ({ tight: isTight(dom) }) }],
       toDOM: (node) => ["ul", { class: node.attrs.tight ? "tight" : null }, 0],
     },
 
@@ -121,7 +147,7 @@ export const schema = new Schema({
           tag: "ol",
           getAttrs: (dom) => ({
             start: dom.hasAttribute("start") ? +dom.getAttribute("start") : 1,
-            tight: !dom.querySelector(":scope>li>p"),
+            tight: isTight(dom),
           }),
         },
       ],
@@ -163,7 +189,7 @@ export const schema = new Schema({
       group: "block",
       defining: true,
       isolating: true,
-      parseDOM: [{ tag: "div[data-fn]", getAttrs: (dom) => ({ label: dom.getAttribute("data-fn") }) }],
+      parseDOM: [{ tag: "div[data-fn]", contentElement: ":scope>div", getAttrs: (dom) => ({ label: dom.getAttribute("data-fn") }) }],
       toDOM: (node) => [
         "div",
         { class: "fn", "data-fn": node.attrs.label },
@@ -184,8 +210,8 @@ export const schema = new Schema({
       group: "inline",
       selectable: false,
       leafText: () => "\n",
-      parseDOM: [{ tag: "br" }],
-      toDOM: () => ["br"],
+      parseDOM: [{ tag: "br", getAttrs: (dom) => ({ slash: !dom.hasAttribute("data-spaces") }) }],
+      toDOM: (node) => ["br", node.attrs.slash ? {} : { "data-spaces": "" }],
     },
 
     // A line break inside a paragraph in the source, shown as a space.

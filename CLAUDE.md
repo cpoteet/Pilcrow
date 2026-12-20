@@ -32,6 +32,10 @@ README.md is the user guide. Everything about the code is here.
   - `cursor.js`: the cursor carried between the canvas and the Markdown view when
     the view changes, parsing only the block it is in.
   - `schema.js`, `editor.js`, `commands.js`: the canvas (ProseMirror).
+  - `cut.js`: cutting a whole list or quote leaves an empty one in its place, so
+    pasting it back doesn't merge it into the next block or lose its nesting.
+    Copied HTML carries what the schema needs to read it back the same
+    (`clipboard.test.js`).
   - `source-view.js`: the Markdown view (CodeMirror, reading GitHub's Markdown),
     loaded the first time it is used. It also says which toolbar buttons show
     pressed there (`activeFormats`), from the syntax tree at the cursor.

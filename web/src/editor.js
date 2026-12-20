@@ -1,7 +1,7 @@
 // The canvas: a ProseMirror editor over the Markdown document.
 import { EditorState, Plugin, TextSelection } from "prosemirror-state";
 import { EditorView, Decoration, DecorationSet } from "prosemirror-view";
-import { Slice, DOMSerializer } from "prosemirror-model";
+import { Fragment, Slice, DOMSerializer } from "prosemirror-model";
 import { keymap } from "prosemirror-keymap";
 import { baseKeymap, chainCommands, exitCode, setBlockType, lift } from "prosemirror-commands";
 import { history, undo, redo, closeHistory } from "prosemirror-history";
@@ -9,16 +9,18 @@ import { InputRule, inputRules, textblockTypeInputRule, wrappingInputRule } from
 import { dropCursor } from "prosemirror-dropcursor";
 import { gapCursor } from "prosemirror-gapcursor";
 import { tableEditing, goToNextCell, isInTable } from "prosemirror-tables";
+import { icons } from "./icons.js";
+import { cutLeavesLine } from "./cut.js";
 import { search } from "prosemirror-search";
 import { createHighlightPlugin } from "prosemirror-highlight";
 import { createParser } from "prosemirror-highlight/lowlight";
-import { createLowlight, common } from "lowlight";
+import { createLowlight } from "lowlight";
 import { schema, nodes, marks } from "./schema.js";
 import { SourceStep, keepText } from "./source-step.js";
 import { markId, noteId, toNote, toText } from "./footnotes.js";
 import { parseMarkdown, parsePasted, sliceToMarkdown, looksLikeMarkdown } from "./markdown.js";
 import { refuseInCode } from "./typing.js";
-import { languageName, languageFor } from "./languages.js";
+import { languageName, languageFor, GRAMMARS } from "./languages.js";
 import {
   ancestor,
   liftItem,
@@ -32,7 +34,7 @@ import {
   joinAfterList,
 } from "./commands.js";
 
-export const lowlight = createLowlight(common);
+export const lowlight = createLowlight(GRAMMARS);
 
 // Typing `**word**` and friends applies the mark and drops the markers.
 const markRule = (re, markName) =>
@@ -172,10 +174,11 @@ class ListItemView {
 
 // Code blocks: a language field and a Copy button above the code.
 class CodeBlockView {
-  constructor(node, view, getPos, copyText) {
+  constructor(node, view, getPos, copyText, languageMenu) {
     this.node = node;
-    this.lang = el("input", { value: languageName(node.attrs.lang), placeholder: "Plain text", spellcheck: false, ariaLabel: "Code language" });
-    this.lang.setAttribute("list", "langs");
+    this.lang = el("input", { value: languageName(node.attrs.lang), placeholder: "Plain text", size: 1, spellcheck: false, autocomplete: "off", ariaLabel: "Code language" });
+    this.fit = el("span", { className: "fit" }, this.lang);
+    this.fitLang();
     const commit = () => {
       // A name left as it was keeps the spelling the file has.
       if (this.lang.value.trim() === languageName(this.node.attrs.lang)) return;
@@ -183,33 +186,76 @@ class CodeBlockView {
       if (lang !== this.node.attrs.lang)
         view.dispatch(view.state.tr.setNodeMarkup(getPos(), null, { ...this.node.attrs, lang }));
     };
+    const backToCode = () => {
+      commit();
+      view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, getPos() + 1)));
+      view.focus();
+    };
+    const pick = el("button", { type: "button", innerHTML: icons["chevron-down"], title: "Choose a language", ariaLabel: "Choose a language", ariaHasPopup: "menu" });
+    const choose = (name) => {
+      this.lang.value = name;
+      this.fitLang();
+      backToCode();
+    };
+    const showList = (typed) => languageMenu.open(pick, { current: languageName(this.node.attrs.lang), typed, choose });
     this.lang.onchange = commit;
+    this.lang.onblur = () => languageMenu.close();
+    this.lang.onclick = () => {
+      if (languageMenu.isOpen()) return;
+      this.lang.select();
+      showList();
+    };
+    this.lang.oninput = () => {
+      this.fitLang();
+      showList(this.lang.value);
+    };
     this.lang.onkeydown = (e) => {
-      if (e.key === "Enter" || e.key === "Escape") {
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
         e.preventDefault();
-        commit();
-        view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, getPos() + 1)));
-        view.focus();
+        if (languageMenu.isOpen()) languageMenu.move(e.key === "ArrowDown" ? 1 : -1);
+        else showList();
+      } else if (e.key === "Enter" || e.key === "Escape") {
+        e.preventDefault();
+        if (e.key === "Escape" || !languageMenu.pick()) {
+          languageMenu.close();
+          backToCode();
+        }
       }
     };
-    this.copy = el("button", { type: "button", textContent: "Copy" });
+    pick.onclick = () => {
+      this.lang.focus();
+      this.lang.select();
+      showList();
+    };
+    this.copy = el("button", { type: "button", className: "copy" });
+    const showCopy = (icon, label) => this.copy.replaceChildren(el("i", { innerHTML: icons[icon] || "" }), label);
+    showCopy("copy", "Copy");
+    let copied = 0;
     this.copy.onclick = () =>
       copyText(this.node.textContent).then(
         () => {
-          this.copy.textContent = "Copied";
-          setTimeout(() => (this.copy.textContent = "Copy"), 1200);
+          showCopy("check", "Copied");
+          clearTimeout(copied);
+          copied = setTimeout(() => showCopy("copy", "Copy"), 1500);
         },
-        () => (this.copy.textContent = "Not allowed"),
+        () => showCopy(null, "Not allowed"),
       );
-    this.head = el("div", { className: "codehead", contentEditable: "false" }, this.lang, this.copy);
+    this.head = el("div", { className: "codehead", contentEditable: "false" }, el("span", { className: "lang" }, this.fit, pick), this.copy);
     this.contentDOM = el("code", { spellcheck: false });
     this.dom = el("div", { className: "code" }, this.head, el("pre", {}, this.contentDOM));
   }
   update(node) {
     if (node.type !== this.node.type) return false;
     this.node = node;
-    if (document.activeElement !== this.lang) this.lang.value = languageName(node.attrs.lang);
+    if (document.activeElement !== this.lang) {
+      this.lang.value = languageName(node.attrs.lang);
+      this.fitLang();
+    }
     return true;
+  }
+  // The field is as wide as its text, so the arrow stays beside it.
+  fitLang() {
+    this.fit.dataset.value = this.lang.value || this.lang.placeholder;
   }
   stopEvent(event) {
     return this.head.contains(event.target);
@@ -332,10 +378,22 @@ const backspace = (state, dispatch) => {
   return quote && $cursor.pos === quote.start + 1 ? lift(state, dispatch) : false;
 };
 
+// Front matter can only open a document, so pasted anywhere else it is a code block.
+function frontMatterFits(slice, view) {
+  const { selection, doc } = view.state;
+  const fits = selection.from <= 1 && (doc.firstChild.type !== nodes.frontmatter || selection.to >= doc.firstChild.nodeSize);
+  if (fits) return slice;
+  const blocks = [];
+  slice.content.forEach((node) =>
+    blocks.push(node.type === nodes.frontmatter ? nodes.code_block.create({ lang: node.attrs.kind }, node.content) : node),
+  );
+  return new Slice(Fragment.from(blocks), slice.openStart, slice.openEnd);
+}
+
 // What a picture or a tag in the text is as plain text.
 const shown = (leaf) => leaf.type.spec.leafText?.(leaf) || leaf.attrs.value || leaf.attrs.alt || "";
 
-export function createEditor(mount, { onChange, onSelect, resolveImage, style, shortcuts, openLink, openFootnote, copyText, plugins: first }) {
+export function createEditor(mount, { onChange, onSelect, resolveImage, style, shortcuts, openLink, openFootnote, copyText, languageMenu, plugins: first }) {
   const plugins = [
     ...first,
     rules,
@@ -355,6 +413,7 @@ export function createEditor(mount, { onChange, onSelect, resolveImage, style, s
     gapCursor(),
     tableEditing(),
     tableShape,
+    cutLeavesLine,
     search(),
     held,
     highlight,
@@ -362,7 +421,7 @@ export function createEditor(mount, { onChange, onSelect, resolveImage, style, s
   const ImageView = imageView(resolveImage);
   const nodeViews = () => ({
     list_item: (node, view, getPos) => new ListItemView(node, view, getPos),
-    code_block: (node, view, getPos) => new CodeBlockView(node, view, getPos, copyText),
+    code_block: (node, view, getPos) => new CodeBlockView(node, view, getPos, copyText, languageMenu),
     image: (node) => new ImageView(node),
     html_block: uncheckedView,
     frontmatter: uncheckedView,
@@ -387,6 +446,7 @@ export function createEditor(mount, { onChange, onSelect, resolveImage, style, s
     },
     nodeViews: nodeViews(),
     markViews: { code: uncheckedView },
+    transformPasted: frontMatterFits,
     clipboardTextSerializer: ({ content }) => {
       copied = { content, markdown: sliceToMarkdown(content, style()) };
       return copied.markdown;

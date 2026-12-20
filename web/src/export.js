@@ -37,6 +37,9 @@ function render(doc) {
   for (const label of all("[contenteditable]")) label.removeAttribute("contenteditable");
   for (const p of all("td>p,th>p,.tight>li>p")) unwrap(p);
   for (const list of all(".tight")) list.removeAttribute("class");
+  for (const br of all("br[data-spaces]")) br.removeAttribute("data-spaces");
+  for (const row of all("tr[data-extra]")) row.removeAttribute("data-extra");
+  for (const pre of all("pre[data-kind]")) pre.removeAttribute("data-kind");
   for (const pre of all("pre[data-lang]")) {
     const lang = pre.dataset.lang;
     pre.removeAttribute("data-lang");
