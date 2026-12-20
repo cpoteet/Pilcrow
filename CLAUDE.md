@@ -90,8 +90,27 @@ README.md is the user guide. Everything about the code is here.
 an Apple silicon build, a Developer ID signature with the hardened runtime,
 notarization, stapling, and a Gatekeeper check of the unpacked zip.
 
-- Before any version bump, open the finished build from `dist/` for the owner to
-  try, and wait for their OK.
+A release, in order:
+
+1. `./test.sh` passes, and `web/build.sh` leaves `Resources/web/` unchanged.
+2. `./build.sh`, then the owner tries `dist/Pilcrow.app` and says OK.
+3. Set the version in `Resources/Info.plist` and in the README's download line
+   (`Pilcrow-<version>.zip`). Commit it alone as "Pilcrow <version>".
+4. `./release.sh`, in the background: notarization takes minutes. Check that the
+   log ends with the zip and its SHA-256, and says "source=Notarized Developer ID".
+5. Write the notes in the last release's shape (`gh release view v<last>`): a
+   one-line summary, What's New, Improvements, Fixes, Install. They are for people
+   who use the app, drawn from `git log v<last>..`, so tooling changes stay out.
+6. Show the owner the notes and ask before pushing. Then push `main` and run
+   `gh release create v<version> release/Pilcrow-<version>.zip --draft
+   --title "Pilcrow <version>" --notes-file <notes> --target <full SHA>`.
+   GitHub refuses a short SHA. The tag is made when the owner publishes, and
+   only the owner publishes: `UpdateChecker` tells every copy about it.
+7. Only when the owner asks, install the published build, not `./install.sh`,
+   which builds a copy that isn't notarized. With Pilcrow quit, move
+   `/Applications/Pilcrow.app` to the Trash, `ditto -x -k` the zip to a scratch
+   folder, `ditto` the app into /Applications, and check it with `spctl`.
+
 - The version is in `Resources/Info.plist`, twice: `CFBundleShortVersionString`
   and `CFBundleVersion` are always the same.
 - It needs the Developer ID certificate and a notarytool login in the keychain.
