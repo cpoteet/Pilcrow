@@ -29,7 +29,8 @@ const refKey = (node) => JSON.stringify([node.identifier, node.label, node.refer
 // Parse Markdown into a document. `gen` remembers the source between blocks
 // (leads), the block types, link definitions, the trailing text and the file's
 // Markdown style, so serializeDoc can write it back unchanged. `starts` is where
-// headings and blocks start. withLayout: also keep what sourceLayout gives.
+// headings and blocks start, and `tree` what was parsed. withLayout: also keep
+// what sourceLayout gives.
 export function parseMarkdown(source, tree = null, withLayout = false) {
   tree ||= parseMdast(source);
   const definitions = Object.create(null);
@@ -202,7 +203,7 @@ export function parseMarkdown(source, tree = null, withLayout = false) {
   }
   gen.tail = source.slice(end);
   if (!top.length || (top.length === 1 && top[0].type === nodes.frontmatter)) top.push(nodes.paragraph.create());
-  return { doc: nodes.doc.create(null, top), gen, starts: findStarts(tree) };
+  return { doc: nodes.doc.create(null, top), gen, starts: findStarts(tree), tree };
 }
 
 // Where headings start in the text, for the outline, and blocks, for scrolling

@@ -33,6 +33,8 @@ You can also type `/` on an empty line, or after a space, and pick what you want
 
 Click a footnote's number to go to its note, and the arrow after the note to come back. Rest the pointer on the number to read the note where you are.
 
+Markdown that probably doesn't say what you meant gets a notice at the bottom of the window: a code block or an HTML comment that is never closed, and so takes in the rest of the document, a table row with more cells than the header, whose extra cells don't show, and a footnote or a link whose note or address is missing. Click it to go there. Close it and it stays away until something new turns up.
+
 ### The page
 
 Pinch on the trackpad to zoom in or out. **Aa** at the bottom of the window sets the typeface and how wide the lines are. Click the word count for characters, sentences, and reading and speaking time.

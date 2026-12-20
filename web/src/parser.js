@@ -1,10 +1,12 @@
-// The worker that parses long documents. Null for what can't be parsed.
+// The worker that parses long documents or checks one for problems, answering null for what can't be parsed.
 import { parseMdast } from "./mdast.js";
+import { findProblems } from "./problems.js";
 
-onmessage = ({ data }) => {
-  let tree = null;
+onmessage = ({ data: { text, check } }) => {
+  let answer = null;
   try {
-    tree = parseMdast(data);
+    const tree = parseMdast(text);
+    answer = check ? findProblems(tree, text) : tree;
   } catch {}
-  postMessage(tree);
+  postMessage(answer);
 };

@@ -16,7 +16,7 @@ function next() {
     return;
   }
   worker ||= start();
-  worker.postMessage(current.text);
+  worker.postMessage({ text: current.text, check: current.check });
 }
 
 function finish(tree) {
@@ -42,11 +42,17 @@ function stop() {
 // A tree for parseMarkdown, or null to let it parse the text itself. Of the
 // requests with the same purpose, only the last one that hasn't begun is kept.
 export function parseInBackground(text, purpose = "") {
-  if (!isLong(text)) return Promise.resolve(null);
+  return isLong(text) ? enqueue({ text, purpose }) : Promise.resolve(null);
+}
+
+// What findProblems finds, or null: in the worker at any length, to keep parsing's garbage out of the page.
+export const checkInBackground = (text, id) => enqueue({ text, purpose: "check " + id, check: true });
+
+function enqueue(job) {
   return new Promise((resolve) => {
-    const i = purpose ? queue.findIndex((job) => job.purpose === purpose) : -1;
+    const i = job.purpose ? queue.findIndex((x) => x.purpose === job.purpose) : -1;
     if (i >= 0) queue.splice(i, 1)[0].resolve(null);
-    queue.push({ text, purpose, resolve });
+    queue.push({ ...job, resolve });
     if (!current) next();
   });
 }

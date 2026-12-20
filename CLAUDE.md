@@ -49,6 +49,9 @@ README.md is the user guide. Everything about the code is here.
   - `reference.js`: the Quick Reference card. Its formatting rows are the toolbar's
     commands, and a test checks the rest against `MainMenu.swift`.
   - `counts.js`: words, sentences and reading time, for the status bar.
+  - `problems.js`: Markdown that likely isn't meant (blocks never closed, extra
+    table cells, footnotes and links to nothing), for the status bar. Found when
+    the text is parsed, and after canvas edits in the worker.
   - `zoom.js`: pinching the canvas. It sets `--zoom`, so anything on the page
     that is sized in pixels uses `calc(n*var(--px))`.
   - `typing.js`: keeps smart quotes, replacements and spell checking out of code.

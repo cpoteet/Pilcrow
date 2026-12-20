@@ -8,7 +8,8 @@ import { parseMarkdown, findStarts, serializeDoc } from "./markdown.js";
 import { parseMdast } from "./mdast.js";
 import { sourceOffset, canvasSelection } from "./cursor.js";
 import { LANGUAGES } from "./languages.js";
-import { isLong, parseInBackground } from "./background.js";
+import { isLong, parseInBackground, checkInBackground } from "./background.js";
+import { findProblems } from "./problems.js";
 import { createEditor } from "./editor.js";
 import {
   ancestor,
@@ -152,6 +153,7 @@ function canvasToText() {
   if (prefs.view !== "canvas") syncSource();
   afterTextChange();
   followCursor();
+  scheduleCheck();
 }
 
 // Bring the Markdown view up to date.
@@ -179,6 +181,7 @@ function sourceToCanvas(tree) {
   try {
     const parsed = parseMarkdown(cur.text, tree);
     starts = { tab: cur, text: cur.text, ...parsed.starts };
+    setProblems(cur, cur.text, findProblems(parsed.tree, cur.text));
     if (cur.broken) canvas.load(parsed.doc, cur.text);
     else canvas.replace(parsed.doc, source.state.doc);
     cur.gen = parsed.gen;
@@ -193,6 +196,7 @@ function sourceToCanvas(tree) {
 function showBroken(e) {
   logError("Showing", cur.name, e);
   cur.broken = true;
+  setProblems(cur, cur.text, []);
   const empty = parseMarkdown("");
   cur.gen = empty.gen;
   canvas.load(empty.doc);
@@ -219,6 +223,7 @@ function loadCanvas(text, tree) {
     const parsed = parseMarkdown(text, tree);
     cur.gen = parsed.gen;
     starts = { tab: cur, text: cur.text, ...parsed.starts };
+    setProblems(cur, text, findProblems(parsed.tree, text));
     canvas.load(parsed.doc, text);
   } catch (e) {
     showBroken(e);
@@ -272,6 +277,7 @@ function paintState() {
     now || (cur.sample && !dirty ? "Sample document" : cur.gone ? "Moved or deleted" : cur.path ? (dirty ? "Edited" : "Saved") : dirty ? "Not saved yet" : "");
   call("documentState", { name: cur.name, path: cur.path, edited: tabs.some((t) => isDirty(t) && !t.sample) }).catch(() => {});
   files?.mark();
+  paintProblems();
 }
 
 // What the top bar says while a tab is being saved, and just after.
@@ -307,7 +313,7 @@ function resetTab(text, { tree, ...props } = {}) {
   canvasTimer = sourceTimer = 0;
   Object.assign(
     cur,
-    { text, saved: text, opened: text, cms: null, name: "Untitled", path: null, fmt: {}, mtime: 0, sample: false, cmStale: false, left: 0, place: null, ctop: 0, sel: null, gone: false },
+    { text, saved: text, opened: text, cms: null, name: "Untitled", path: null, fmt: {}, mtime: 0, sample: false, cmStale: false, left: 0, place: null, ctop: 0, sel: null, gone: false, problemsDismissed: null },
     props,
   );
   imageCache.clear();
@@ -627,6 +633,79 @@ async function offerDefault() {
   take.onclick = async () => (await makeDefault()) && done();
   bar.replaceChildren(take, close);
   bar.hidden = false;
+}
+
+// Markdown that likely isn't meant (problems.js), as found in a tab's text, kept while you type.
+const problemsKey = (list) => list.map((p) => p.what + " " + p.why).join("\n");
+
+function setProblems(tab, text, list) {
+  tab.problems = { text, list };
+  if (tab.problemsDismissed !== problemsKey(list)) tab.problemsDismissed = null;
+  if (tab === cur) paintProblems();
+}
+
+function scheduleCheck(tab = cur) {
+  clearTimeout(tab.checkTimer);
+  tab.checkTimer = setTimeout(async () => {
+    const { text } = tab;
+    const list = await checkInBackground(text, tab.id);
+    if (list && tab.text === text && !tab.broken) setProblems(tab, text, list);
+  }, 600);
+}
+
+const problemText = (p) => `${p.what} at line ${p.line} ${p.why}`;
+
+let paintedProblems = "";
+function paintProblems() {
+  const list = cur.problems?.list || [];
+  const key = problemsKey(list);
+  const shown = list.length && cur.problemsDismissed !== key ? list.map(problemText).join("\n") : "";
+  if (shown === paintedProblems) return;
+  paintedProblems = shown;
+  const bar = $("#issues");
+  bar.hidden = !shown;
+  if (!shown) return;
+  const close = h("button", { type: "button", className: "x", html: icons.x, aria: { label: "Dismiss" } });
+  close.onclick = () => {
+    cur.problemsDismissed = problemsKey(cur.problems?.list || []);
+    paintProblems();
+  };
+  const more = list.length > 1 ? [h("b", { textContent: `+${list.length - 1}` })] : [];
+  const open = h("button", { type: "button", html: icons["triangle-alert"], title: list.map(problemText).join("\n") }, h("span", { textContent: problemText(list[0]) }), ...more);
+  open.onclick = openProblems;
+  bar.replaceChildren(open, close);
+}
+
+function openProblems() {
+  flushEdits();
+  if (cur.problems?.text !== cur.text && !cur.broken) setProblems(cur, cur.text, findProblems(parseMdast(cur.text), cur.text));
+  const { list } = cur.problems;
+  if (list.length === 1) return goToProblem(list[0]);
+  const button = $("#issues").firstChild;
+  if (!list.length || !button) return;
+  const row = (p) => h("button", { type: "button", onclick: () => goToProblem(p) }, `${p.what} ${p.why}`, h("span", { textContent: `Line ${p.line}` }));
+  showMenu(button, ...list.map(row));
+  button.setAttribute("aria-expanded", true);
+}
+
+function goToProblem({ offset }) {
+  closeMenu();
+  flushEdits();
+  scrollLead = prefs.view === "markdown" ? "source" : "canvas";
+  if (prefs.view !== "markdown" && !cur.broken) {
+    const sel = canvasSelection(canvas.view.state.doc, cur.gen, cur.text, offset);
+    const element = () => {
+      const { node } = canvas.view.domAtPos(sel.head);
+      return node.nodeType === 1 ? node : node.parentElement;
+    };
+    if (sel) glideTo(sel.head, element, $("#desk").clientHeight / 3);
+  }
+  if (prefs.view !== "canvas" && source) {
+    syncSource();
+    const at = Math.min(offset, source.state.doc.length);
+    source.dispatch({ selection: { anchor: at }, effects: linkedActive() ? [] : cm.scrollToDown(at) });
+    if (prefs.view === "markdown") source.focus();
+  }
 }
 
 // Why tabs can't be backed up, for as long as they can't. null when they can.
