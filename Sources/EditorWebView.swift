@@ -12,6 +12,16 @@ final class EditorWebView: WKWebView {
         super.mouseDown(with: event)
     }
 
+    // The page sees shortcuts first, so a stuck page would keep Command-Q from quitting.
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command,
+           event.charactersIgnoringModifiers == "q",
+           NSApp.mainMenu?.performKeyEquivalent(with: event) == true {
+            return true
+        }
+        return super.performKeyEquivalent(with: event)
+    }
+
     // Files dragged in from Finder are opened where they are, rather than handed
     // to the page, which would only see a copy of what is in them.
     var onFileDrag: ((Bool) -> Void)?

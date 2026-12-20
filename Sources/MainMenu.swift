@@ -16,7 +16,7 @@ enum MainMenu {
 
         // Pilcrow
         let app = submenu(main, "Pilcrow")
-        app.addItem(withTitle: "About Pilcrow", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+        app.addItem(withTitle: "About Pilcrow", action: #selector(EditorController.showAbout(_:)), keyEquivalent: "").target = target
         app.addItem(.separator())
         let makeDefault = app.addItem(withTitle: "Make Pilcrow the Default for Markdown", action: #selector(EditorController.makeDefaultApp(_:)), keyEquivalent: "")
         makeDefault.target = target

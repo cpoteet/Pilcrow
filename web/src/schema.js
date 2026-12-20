@@ -22,6 +22,9 @@ const tables = tableNodes({
   },
 });
 
+// Cells past the header's, which GitHub doesn't show: their Markdown, kept for writing.
+tables.table_row = { ...tables.table_row, attrs: { extra: { default: null } } };
+
 const tight = { tight: { default: true } };
 
 export const schema = new Schema({

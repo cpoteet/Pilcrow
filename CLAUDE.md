@@ -19,6 +19,7 @@ README.md is the user guide. Everything about the code is here.
     is dismissed.
   - `StateStore.swift`: preferences, recent files and tab backups.
   - `Pictures.swift`: a document's pictures as PNG, JPEG or GIF, for a Word file.
+  - `Credits.swift`: the About window's credits, drawn from LICENSE.md and NOTICES.md.
   - `SchemeHandler.swift`: serves the page at `pilcrow://app/` and pictures on
     disk at `pilcrow://file/`.
   - `MainMenu.swift`: the menu bar. Most items run a named action in the page.
@@ -28,6 +29,8 @@ README.md is the user guide. Everything about the code is here.
   - `source-step.js`: edits from the Markdown view, in the canvas's undo history.
   - `markdown.js` reads and writes Markdown, keeping the source of every block
     that hasn't been edited.
+  - `cursor.js`: the cursor carried between the canvas and the Markdown view when
+    the view changes, parsing only the block it is in.
   - `schema.js`, `editor.js`, `commands.js`: the canvas (ProseMirror).
   - `source-view.js`: the Markdown view (CodeMirror, reading GitHub's Markdown),
     loaded the first time it is used. It also says which toolbar buttons show
@@ -38,6 +41,7 @@ README.md is the user guide. Everything about the code is here.
   - `encoding.js`: a file's bytes to text and back, keeping its encoding and
     each line's ending.
   - `files.js`: the Files tab. `find.js`: find and replace, for both views.
+  - `languages.js`: the code block languages the language field offers, by name.
   - `slash.js`: the menu that typing "/" opens. `clear.js`: Clear Formatting,
     one set of rules for both views.
   - `reference.js`: the Quick Reference card. Its formatting rows are the toolbar's
@@ -113,7 +117,9 @@ notarization, stapling, and a Gatekeeper check of the unpacked zip.
   page loads and gets every change back through `storeSet`/`storeDrop`. State is
   one small file per key in `~/Library/Application Support/Pilcrow/State/`.
 - Quitting never prompts, as every tab is backed up as you type, unless a backup
-  can't be written. `StateStore` then keeps trying, the page says so in
+  can't be written, or the page doesn't answer within seconds: the app then asks,
+  and keeps the backups it has. Command-Q goes to the menu bar before the page,
+  which would hold it while stuck. `StateStore` then keeps trying, the page says so in
   `#problem`, and quitting asks if there are changes it would lose.
   `applicationShouldTerminate` asks the page to flush, and the page returns what
   the app hasn't confirmed, since messages on their way would be lost.
@@ -162,5 +168,8 @@ notarization, stapling, and a Gatekeeper check of the unpacked zip.
 - Test in a separate copy, never in the one the owner has open: build with
   `PILCROW_APP` to another path, change its bundle identifier, and run its binary
   with `CFFIXED_USER_HOME` set to a scratch folder so it has its own saved state.
+- The VMPal macOS VM that `./vm-test.sh` uses is a scratch machine. Do
+  whatever testing needs in it, files and settings included, without asking,
+  and don't take snapshots of it first.
 - Keep screenshots and scratch files out of the repository, apart from the
   README's in `.github/images/`.

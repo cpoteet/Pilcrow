@@ -18,6 +18,7 @@ import { SourceStep, keepText } from "./source-step.js";
 import { markId, noteId, toNote, toText } from "./footnotes.js";
 import { parseMarkdown, parsePasted, sliceToMarkdown, looksLikeMarkdown } from "./markdown.js";
 import { refuseInCode } from "./typing.js";
+import { languageName, languageFor } from "./languages.js";
 import {
   ancestor,
   liftItem,
@@ -27,6 +28,8 @@ import {
   codeTab,
   listEnter,
   hardBreak,
+  leaveCodeAtEnd,
+  joinAfterList,
 } from "./commands.js";
 
 export const lowlight = createLowlight(common);
@@ -171,10 +174,12 @@ class ListItemView {
 class CodeBlockView {
   constructor(node, view, getPos, copyText) {
     this.node = node;
-    this.lang = el("input", { value: node.attrs.lang, placeholder: "plain text", spellcheck: false, ariaLabel: "Code language" });
+    this.lang = el("input", { value: languageName(node.attrs.lang), placeholder: "Plain text", spellcheck: false, ariaLabel: "Code language" });
     this.lang.setAttribute("list", "langs");
     const commit = () => {
-      const lang = this.lang.value.trim().split(/\s+/)[0] || "";
+      // A name left as it was keeps the spelling the file has.
+      if (this.lang.value.trim() === languageName(this.node.attrs.lang)) return;
+      const lang = languageFor(this.lang.value);
       if (lang !== this.node.attrs.lang)
         view.dispatch(view.state.tr.setNodeMarkup(getPos(), null, { ...this.node.attrs, lang }));
     };
@@ -203,7 +208,7 @@ class CodeBlockView {
   update(node) {
     if (node.type !== this.node.type) return false;
     this.node = node;
-    if (document.activeElement !== this.lang) this.lang.value = node.attrs.lang;
+    if (document.activeElement !== this.lang) this.lang.value = languageName(node.attrs.lang);
     return true;
   }
   stopEvent(event) {
@@ -320,6 +325,7 @@ const backspace = (state, dispatch) => {
     }
     return setBlockType(nodes.paragraph)(state, dispatch);
   }
+  if (joinAfterList(state, dispatch)) return true;
   const item = ancestor(state, ["list_item"]);
   if (item && $cursor.pos === item.start + 1) return liftItem(state, dispatch);
   const quote = ancestor(state, ["blockquote"]);
@@ -338,6 +344,7 @@ export function createEditor(mount, { onChange, onSelect, resolveImage, style, s
       Enter: chainCommands(tableEnter, listEnter),
       "Shift-Enter": chainCommands(exitCode, hardBreak),
       "Mod-Enter": chainCommands(exitCode, hardBreak),
+      ArrowDown: leaveCodeAtEnd,
       Tab: chainCommands(tableTab, codeTab, sinkItem, () => true),
       "Shift-Tab": chainCommands(goToNextCell(-1), liftItem, () => true),
       Backspace: backspace,

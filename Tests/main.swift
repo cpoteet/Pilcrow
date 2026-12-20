@@ -80,9 +80,21 @@ do {
     _ = try FileOps.write(kept, text: "no")
     check(false, "a read-only file is refused")
 } catch {
-    check((error as? FileError)?.message.hasPrefix("EACCES") == true, "a read-only file is EACCES, got \(error)")
+    check((error as? FileError)?.message.hasPrefix("EACCES: the file is read-only") == true, "a read-only file is EACCES and says so, got \(error)")
 }
 check(FileManager.default.contents(atPath: kept) == Data("new".utf8), "a refused save changes nothing")
+// Locked in Finder.
+let locked = dir.appendingPathComponent("locked.md").path
+_ = try! FileOps.write(locked, text: "old")
+try! FileManager.default.setAttributes([.immutable: true], ofItemAtPath: locked)
+do {
+    _ = try FileOps.write(locked, text: "no")
+    check(false, "a locked file is refused")
+} catch {
+    check((error as? FileError)?.message.hasPrefix("EPERM: the file is locked") == true, "a locked file is EPERM and says so, got \(error)")
+}
+try! FileManager.default.setAttributes([.immutable: false], ofItemAtPath: locked)
+check(FileManager.default.contents(atPath: locked) == Data("old".utf8), "a locked file is left as it was")
 // A folder where the document used to be is left alone.
 let usurper = dir.appendingPathComponent("usurper.md").path
 try! FileManager.default.createDirectory(atPath: usurper, withIntermediateDirectories: true)
@@ -277,6 +289,22 @@ checkBackups()
     check(result(pdf.dataWithPDF(inside: pdf.bounds)) == nil, "a PDF isn't a picture")
 }
 checkPictures()
+
+// About shows the license as text, not as its Markdown.
+@MainActor func checkCredits() {
+    let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+    let shown = Credits.render(try! String(contentsOf: root.appendingPathComponent("LICENSE.md"), encoding: .utf8))
+    let text = shown.string
+    check(text.hasPrefix("Pilcrow License\n"), "the license starts with its title, got \(text.prefix(30).debugDescription)")
+    check(!text.contains("# ") && !text.contains("**") && !text.contains("](") && !text.contains("```"), "no Markdown is left in the credits")
+    let title = shown.attribute(.font, at: 0, effectiveRange: nil) as? NSFont
+    check(title.map { $0.pointSize > Credits.size } == true, "the title is larger than the text")
+    let item = (text as NSString).range(of: "Download, install")
+    check(item.location != NSNotFound && (text as NSString).substring(with: NSRange(location: item.location - 2, length: 2)) == "\u{2022}\t", "a list item has its bullet")
+    let notices = Credits.render(try! String(contentsOf: root.appendingPathComponent("NOTICES.md"), encoding: .utf8)).string
+    check(notices.contains("@lezer/markdown\u{2028}Copyright"), "a line break stays in its item")
+}
+checkCredits()
 
 try? FileManager.default.removeItem(at: dir)
 

@@ -20,6 +20,7 @@ const origin = new WeakMap();
 // Where a parsed line of text came from: { from, to } in the source, and its
 // spans, each { from, to, size, value }: a piece of source, its size in the
 // document, and its text when it is nothing but text. Only kept when asked for.
+// Code, raw HTML and front matter have no spans.
 const layouts = new WeakMap();
 export const sourceLayout = (node) => layouts.get(node);
 
@@ -113,6 +114,11 @@ export function parseMarkdown(source, tree = null, withLayout = false) {
     if (withLayout && node?.position) layouts.set(made, { from: node.position.start.offset, to: node.position.end.offset, spans });
     return made;
   };
+  // Text that is taken as it stands: where it came from, without spans.
+  const verbatim = (made, node) => {
+    if (withLayout && node.position) layouts.set(made, { from: node.position.start.offset, to: node.position.end.offset, spans: null });
+    return made;
+  };
   const blocks = (children) => {
     const list = children.map(block).filter(Boolean);
     return list.length ? list : [nodes.paragraph.create()];
@@ -129,12 +135,12 @@ export function parseMarkdown(source, tree = null, withLayout = false) {
       case "blockquote":
         return nodes.blockquote.create(null, blocks(node.children));
       case "code":
-        return nodes.code_block.create({ lang: node.lang || "", meta: node.meta }, textOrNull(node.value));
+        return verbatim(nodes.code_block.create({ lang: node.lang || "", meta: node.meta }, textOrNull(node.value)), node);
       case "html":
-        return nodes.html_block.create(null, textOrNull(node.value));
+        return verbatim(nodes.html_block.create(null, textOrNull(node.value)), node);
       case "yaml":
       case "toml":
-        return nodes.frontmatter.create({ kind: node.type }, textOrNull(node.value));
+        return verbatim(nodes.frontmatter.create({ kind: node.type }, textOrNull(node.value)), node);
       case "footnoteDefinition":
         return nodes.footnote_def.create({ label: node.label || node.identifier }, blocks(node.children));
       case "list": {
@@ -147,12 +153,13 @@ export function parseMarkdown(source, tree = null, withLayout = false) {
           : nodes.bullet_list.create({ tight: isTight }, items);
       }
       case "table": {
-        const width = Math.max(...node.children.map((row) => row.children.length));
+        const width = node.align.length;
+        const raw = (cell) => source.slice(cell.position.start.offset, cell.position.end.offset).replace(/^\||(?<!\\)\|$/g, "").trim();
         return nodes.table.create(
           null,
           node.children.map((row, r) =>
             nodes.table_row.create(
-              null,
+              row.children.length > width ? { extra: row.children.slice(width).map(raw) } : null,
               Array.from({ length: width }, (_, c) =>
                 (r ? nodes.table_cell : nodes.table_header).create(
                   { align: node.align[c] || null },
@@ -277,13 +284,44 @@ function detectStyle(tree, source) {
 }
 
 // What one block does its own way, whatever the rest of the file does: a list's
-// marker, a divider's character, and whether a heading is underlined.
+// marker and how far its nested blocks are indented, a divider's character,
+// whether a heading is underlined, and a table's spacing and delimiter row.
 function ownStyle(node, source) {
   const start = node.position.start.offset;
   if (node.type === "heading") return { setext: source[start] !== "#" };
   if (node.type === "thematicBreak") return { rule: source[start] };
+  if (node.type === "table") return tableStyle(node, source.slice(start, node.position.end.offset));
   if (node.type !== "list") return null;
-  return node.ordered ? { bulletOrdered: /^\d+([.)])/.exec(source.slice(start, start + 12))?.[1] ?? "." } : { bullet: source[start] };
+  const marker = node.ordered ? { bulletOrdered: /^\d+([.)])/.exec(source.slice(start, start + 12))?.[1] ?? "." } : { bullet: source[start] };
+  return { ...marker, nestedIndent: nestedIndent(node) };
+}
+
+// The columns between an item's marker and the blocks after its first line.
+function nestedIndent(list) {
+  for (const item of list.children) {
+    const later = item.children.find((child, i) => i && child.position.start.line > item.position.start.line);
+    if (later) return later.position.start.column - item.position.start.column;
+    for (const child of item.children) if (child.type === "list") {
+      const inner = nestedIndent(child);
+      if (inner) return inner;
+    }
+  }
+  return null;
+}
+
+// Padding, lined-up pipes (some cell padded beyond the rest), and the delimiter row as written.
+function tableStyle(node, src) {
+  const lines = src.split("\n").map((line) => line.trim());
+  const padding = !/^\|[^ \t]/.test(lines[0]);
+  const spaced = lines
+    .filter((_, i) => i !== 1)
+    .some((line) => line.replace(/^\||\|$/g, "").split(/(?<!\\)\|/).some((cell) => cell.length - cell.trim().length > (padding ? 2 : 0)));
+  const aligned = spaced && lines.every((line) => line.length === lines[0].length);
+  return {
+    tableCellPadding: padding,
+    tablePipeAlign: aligned,
+    delimiterRow: aligned ? null : { row: lines[1], align: node.align.map((a) => a || null) },
+  };
 }
 
 const definitionText = (node) => mdastToMarkdown({ type: "root", children: [node] }).trimEnd();
@@ -473,6 +511,7 @@ function blockToMdast(node) {
     }
     case "table": {
       const rows = [];
+      const extras = [];
       let width = 0;
       const align = [];
       node.forEach((row, _, r) => {
@@ -482,33 +521,85 @@ function blockToMdast(node) {
           cells.push({ type: "tableCell", children: inlineToMdast(cell.firstChild || cell, true) });
           for (let k = 1; k < cell.attrs.colspan; k++) cells.push({ type: "tableCell", children: [] });
         });
+        // A header can't hide cells, so a row that became one shows them.
+        if (!r && row.attrs.extra)
+          for (const value of row.attrs.extra) {
+            cells.push({ type: "tableCell", children: [{ type: "raw", value }] });
+            align.push(null);
+          }
         width = Math.max(width, cells.length);
         rows.push({ type: "tableRow", children: cells });
+        extras.push(r ? row.attrs.extra : null);
       });
       rows.forEach((row) => {
         while (row.children.length < width) row.children.push({ type: "tableCell", children: [] });
       });
-      return { type: "table", align: align.map((a) => a || null), children: rows };
+      return { type: "table", align: align.map((a) => a || null), children: rows, extras };
     }
   }
   return { type: "paragraph", children: [] };
 }
 
 // Write a list of block nodes as fresh Markdown in the given style.
-export const blocksToMarkdown = (blockNodes, style) =>
-  mdastToMarkdown(
-    { type: "root", children: blockNodes.map(blockToMdast) },
-    {
-      ...style,
-      fences: true,
-      extensions: toMarkdownExtensions,
-      handlers: { raw: (node) => node.value, text: readableText, paragraph: readableLine(writeParagraph), heading: readableLine(defaultHandlers.heading) },
+export function blocksToMarkdown(blockNodes, style) {
+  const tree = { type: "root", children: blockNodes.map(blockToMdast) };
+  const md = mdastToMarkdown(tree, {
+    ...style,
+    fences: true,
+    extensions: extensionsFor(style),
+    handlers: {
+      raw: (node) => node.value,
+      text: readableText,
+      paragraph: readableLine(writeParagraph),
+      heading: readableLine(defaultHandlers.heading),
+      listItem: listItemIndented,
+      table: tableWithExtras(style),
     },
-  ).replace(/\n$/, "");
+  }).replace(/\n$/, "");
+  const delimiter = style.delimiterRow;
+  const table = tree.children.length === 1 && tree.children[0].type === "table" ? tree.children[0] : null;
+  if (!delimiter || !table || delimiter.align.join() !== table.align.join()) return md;
+  return md.replace(/\n.*/, "\n" + delimiter.row);
+}
+
+// A list item whose nested blocks take style.nestedIndent, where valid, not its marker's width.
+function listItemIndented(node, parent, state, info) {
+  const written = defaultHandlers.listItem(node, parent, state, info);
+  const want = state.options.nestedIndent;
+  const first = /^(\S+ *)/.exec(written)?.[1].length;
+  // Code that opens on the marker's line would take the extra spaces as text.
+  if (!want || !first || want <= first || want > first + 3 || node.children[0]?.type === "code") return written;
+  return written.replace(/\n(?=[^\n])/g, "\n" + " ".repeat(want - first));
+}
+
+// A table, with each row's hidden cells put back after the ones it shows.
+const tableWithExtras = (style) => {
+  const write = extensionsFor(style)[0].extensions.map((e) => e.handlers?.table).find(Boolean);
+  return (node, parent, state, info) => {
+    const lines = write(node, parent, state, info).split("\n");
+    // The delimiter row is the second line.
+    node.extras?.forEach((cells, r) => {
+      if (cells) lines[r ? r + 1 : 0] += cells.map((cell) => (style.tableCellPadding === false ? `${cell}|` : ` ${cell} |`)).join("");
+    });
+    return lines.join("\n");
+  };
+};
+
+// GitHub's extension takes a table's spacing when it is made.
+const extensions = new Map();
+const extensionsFor = (style) => {
+  const key = `${style.tableCellPadding !== false} ${style.tablePipeAlign !== false}`;
+  if (!extensions.has(key))
+    extensions.set(key, [
+      gfmToMarkdown({ tableCellPadding: style.tableCellPadding !== false, tablePipeAlign: style.tablePipeAlign !== false }),
+      frontmatterToMarkdown(["yaml", "toml"]),
+    ]);
+  return extensions.get(key);
+};
 
 // A wiki link can hold other formatting, and is then more than one piece of
 // text. Escaped backticks and code come first, so that they are passed over.
-const toMarkdownExtensions = [gfmToMarkdown(), frontmatterToMarkdown(["yaml", "toml"])];
+const toMarkdownExtensions = extensionsFor({});
 // GitHub's extension writes a task's checkbox along with its paragraph.
 const writeParagraph = toMarkdownExtensions[0].extensions.map((e) => e.handlers?.paragraph).find(Boolean);
 const readableLine = (write) => (node, parent, state, info) =>
@@ -543,14 +634,19 @@ const markerOf = (src, name) => (name === "bullet_list" ? src[0] : (/^\d+([.)])/
 
 // The document as Markdown. Blocks that are unchanged since parsing are
 // copied from the source with the whitespace that preceded them. With reuse
-// false, everything is written fresh.
-export function serializeDoc(doc, gen, reuse = true) {
+// false, everything is written fresh. places: filled with where each top-level
+// block's Markdown starts, by its index; blocks written together share one.
+export function serializeDoc(doc, gen, reuse = true, places = null) {
   const parts = [];
   const top = [];
+  const topIndex = [];
   const known = (node) => (reuse && node && origin.get(node)) || null;
-  doc.forEach((node) => {
+  doc.forEach((node, _, index) => {
     // An empty paragraph isn't written, unless the file has one: "[]()" shows nothing.
-    if (node.type !== nodes.paragraph || node.content.size || known(node)) top.push(node);
+    if (node.type !== nodes.paragraph || node.content.size || known(node)) {
+      top.push(node);
+      topIndex.push(index);
+    }
   });
 
   // After an undo the blocks can belong to an earlier parse than gen.
@@ -569,6 +665,7 @@ export function serializeDoc(doc, gen, reuse = true) {
         s: o.src,
         items: o.items,
         rec: true,
+        n: [i, i + 1],
         lead:
           i === 0
             ? o.i === 0
@@ -603,10 +700,11 @@ export function serializeDoc(doc, gen, reuse = true) {
           s: blocksToMarkdown([top[k]], same ? { ...style, ...gen.own[slot] } : style),
           lead: same ? gen.leads[slot] : k ? null : "",
           slot: same ? slot : -1,
+          n: [k, k + 1],
         });
       }
       if (after && parts[parts.length - 1].slot >= 0) {
-        parts.push({ t: top[j].type.name, s: after.src, items: after.items, rec: true, lead: gen.leads[after.i] });
+        parts.push({ t: top[j].type.name, s: after.src, items: after.items, rec: true, lead: gen.leads[after.i], n: [j, j + 1] });
         j++;
       }
     } else {
@@ -615,6 +713,7 @@ export function serializeDoc(doc, gen, reuse = true) {
         t2: top[j - 1].type.name,
         s: blocksToMarkdown(top.slice(i, j), style),
         lead: i ? null : "",
+        n: [i, j],
       });
     }
     i = j;
@@ -637,6 +736,7 @@ export function serializeDoc(doc, gen, reuse = true) {
     // Raw HTML has kept its own.
     const indent = /(?:^|\n)([ \t]+)$/.exec(lead)?.[1];
     if (indent && !part.rec && part.t !== "html_block") part.s = part.s.replace(/\n(?=[^\n])/g, "\n" + indent);
+    if (places) for (let m = part.n[0]; m < part.n[1]; m++) places[topIndex[m]] = out.length + lead.length;
     out += lead + part.s;
   });
 

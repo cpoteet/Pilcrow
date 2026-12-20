@@ -44,13 +44,8 @@ xcrun swiftc "${FLAGS[@]}" "$ROOT"/Sources/*.swift -o "$EXECUTABLE"
 
 cp "$ROOT/Resources/Info.plist" "$APP/Contents/Info.plist"
 cp -R "$ROOT/Resources/web" "$APP/Contents/Resources/web"
-# The license, and those of what is included, go along. About shows both.
+# The license, and those of what is included, go along. About shows both (Credits.swift).
 cp "$ROOT/LICENSE.md" "$ROOT/NOTICES.md" "$APP/Contents/Resources/"
-{
-  echo '<meta charset="utf-8"><style>pre{font:10px -apple-system;white-space:pre-wrap}</style><pre>'
-  sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e '/^```/d' "$ROOT/LICENSE.md" "$ROOT/NOTICES.md"
-  echo '</pre>'
-} > "$APP/Contents/Resources/Credits.html"
 
 # The app icon, from the 1024-pixel PNG.
 ICONSET="$BUILD_DIR/Pilcrow.iconset"

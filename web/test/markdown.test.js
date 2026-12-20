@@ -128,3 +128,47 @@ test("link definitions inside a quote or a list survive an edit", () => {
   const src = "> See [a][r].\n>\n> [r]: https://example.com\n\nlast\n";
   assert.equal(edit(src, 1), src.replace("last", "Xlast"));
 });
+
+test("an edited list keeps the indent of its nested items", () => {
+  assert.equal(edit("* one\n    * child\n* two\n", 0, "two"), "* one\n    * child\n* Xtwo\n");
+  assert.equal(edit("- a\n    - b\n        - c\n- d\n", 0, "d"), "- a\n    - b\n        - c\n- Xd\n");
+  assert.equal(edit("1. a\n    1. b\n2. c\n", 0, "c"), "1. a\n    1. b\n2. Xc\n");
+  assert.equal(edit("- a\n\n    more\n\n- b\n", 0, "b"), "- a\n\n    more\n\n- Xb\n");
+  assert.equal(edit("* one\n  * child\n* two\n", 0, "two"), "* one\n  * child\n* Xtwo\n");
+});
+
+test("an edited table keeps its own style", () => {
+  assert.equal(edit("| a | b |\n|:-----|:------:|\n| 1 | 2 |\n", 0, "1"), "| a | b |\n|:-----|:------:|\n| X1 | 2 |\n");
+  assert.equal(edit("|a|b|\n|-|-|\n|1|2|\n", 0, "1"), "|a|b|\n|-|-|\n|X1|2|\n");
+  assert.equal(edit("| a  | b |\n| -- | - |\n| 1  | 2 |\n", 0, "1"), "| a  | b |\n| -- | - |\n| X1 | 2 |\n");
+  assert.equal(edit("| a | b |\n| - | - |\n| 1 | 2 |\n", 0, "1"), "| a | b |\n| - | - |\n| X1 | 2 |\n");
+  assert.equal(edit("| ab | c |\n| -- | - |\n| 1  | 2 |\n", 0, "ab"), "| Xab | c |\n| --- | - |\n| 1   | 2 |\n", "a lined-up table stays lined up");
+});
+
+test("cells past the header are hidden, as on GitHub, and kept in the file", () => {
+  const src = "| h1 | h2 | h3 |\n| --- | --- | --- |\n| a \\| pipe | `code | pipe` | 3 |\n| x | y | z |\n";
+  const { doc } = parseMarkdown(src);
+  assert.deepEqual([doc.child(0).child(0).childCount, doc.child(0).child(1).childCount], [3, 3]);
+  assert.equal(edit(src, 0, "x"), "| h1 | h2 | h3 |\n| --- | --- | --- |\n| a \\| pipe | \\`code | pipe\\` | 3 |\n| Xx | y | z |\n");
+  assert.equal(edit("|a|b|\n|-|-|\n|1|2|3|v|\n", 0, "1"), "|a|b|\n|-|-|\n|X1|2|3|v|\n", "each one, in the table's own spacing");
+});
+
+test("hidden cells in a row that becomes the header are shown, so the table stays one", async () => {
+  const { EditorState, TextSelection } = await import("prosemirror-state");
+  const { tableCommands } = await import("../src/commands.js");
+  const { doc, gen } = parseMarkdown("| a | b |\n| - | - |\n| 1 | 2 | 3 |\n| 4 | 5 |\n");
+  let state = EditorState.create({ doc, selection: TextSelection.create(doc, 4) });
+  tableCommands.deleteRow(state, (tr) => (state = state.apply(tr)));
+  const out = serializeDoc(state.doc, gen);
+  assert.equal(parseMarkdown(out).doc.child(0).type.name, "table", out);
+  assert.ok(out.includes("| 3 |"), out);
+});
+
+test("code that starts on an item's first line keeps its text when the list is rewritten", () => {
+  const out = edit("- a\n    - b\n- ```\n  abc\n  ```\n- c\n", 0, "a");
+  let code = null;
+  parseMarkdown(out).doc.descendants((node) => {
+    if (node.type.name === "code_block") code = node.textContent;
+  });
+  assert.equal(code, "abc", out);
+});

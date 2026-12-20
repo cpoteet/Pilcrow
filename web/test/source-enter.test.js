@@ -7,7 +7,7 @@ import { ensureSyntaxTree } from "@codemirror/language";
 // CodeMirror looks at the page as it loads; this much of one will do.
 globalThis.addEventListener ??= () => {};
 globalThis.document ??= { documentElement: { style: {} }, addEventListener() {} };
-const { enterInMarkdown, inCode, activeFormats } = await import("../src/source-view.js");
+const { enterInMarkdown, inCode, activeFormats, inListItems } = await import("../src/source-view.js");
 
 const stateAt = (marked) => {
   const state = EditorState.create({ doc: marked.replace("|", ""), selection: { anchor: marked.indexOf("|") }, extensions: markdown({ base: markdownLanguage }) });
@@ -97,4 +97,15 @@ test("the toolbar in the Markdown view shows a table", () => {
   const state = EditorState.create({ doc, selection: { anchor: doc.indexOf("c") + 1 }, extensions: markdown({ base: markdownLanguage }) });
   ensureSyntaxTree(state, state.doc.length, 5000);
   assert.equal([...activeFormats(state)].join(" "), "table");
+});
+
+test("items nest and move out only on list lines", () => {
+  assert.equal(inListItems(stateAt("- one\n- t|wo\n")), true);
+  assert.equal(inListItems(stateAt("1. one\n\n   mo|re\n")), true);
+  assert.equal(inListItems(stateAt("## Head|ing\n")), false);
+  assert.equal(inListItems(stateAt("Para|graph\n\n- item\n")), false);
+  assert.equal(inListItems(stateAt("- item\n\nPara|graph\n")), false);
+  const across = EditorState.create({ doc: "- one\n\ntext\n", selection: { anchor: 2, head: 9 }, extensions: markdown({ base: markdownLanguage }) });
+  ensureSyntaxTree(across, across.doc.length, 5000);
+  assert.equal(inListItems(across), false, "every selected line");
 });

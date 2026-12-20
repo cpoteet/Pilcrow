@@ -51,15 +51,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     // Unsaved work is backed up as you type, so quitting doesn't ask, unless
-    // the backups can't be written. The page gets a moment to settle its last
-    // edits first.
+    // the backups can't be written or the page has stopped answering. The page
+    // gets a moment to settle its last edits first.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard let controller, controller.isReady else { return .terminateNow }
-        controller.flush {
+        controller.flush { answered in
             let unsafe = controller.store.unsafeDocuments()
-            NSApp.reply(toApplicationShouldTerminate: unsafe.isEmpty || self.askToLose(unsafe))
+            let quit = answered ? unsafe.isEmpty || self.askToLose(unsafe) : self.askStuck(unsafe)
+            NSApp.reply(toApplicationShouldTerminate: quit)
         }
         return .terminateLater
+    }
+
+    private func askStuck(_ unsafe: [String]) -> Bool {
+        controller?.showWindow()
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = "Pilcrow\u{2019}s document isn\u{2019}t responding"
+        var words = "Your documents were backed up as you typed and come back when you open Pilcrow again, but the last few seconds of changes may be lost."
+        if !unsafe.isEmpty {
+            let what = unsafe.count == 1 ? "\u{201C}\(unsafe[0])\u{201D}" : "\(unsafe.count) documents"
+            words += " Pilcrow couldn\u{2019}t back up \(what) at all."
+        }
+        alert.informativeText = words
+        alert.addButton(withTitle: "Quit").hasDestructiveAction = !unsafe.isEmpty
+        alert.addButton(withTitle: "Cancel")
+        return alert.runModal() == .alertFirstButtonReturn
     }
 
     private func askToLose(_ names: [String]) -> Bool {

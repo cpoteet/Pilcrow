@@ -6,8 +6,10 @@ import { isInTable } from "prosemirror-tables";
 import { schema, nodes, safeHref } from "./schema.js";
 import { parseMarkdown, findStarts, serializeDoc } from "./markdown.js";
 import { parseMdast } from "./mdast.js";
+import { sourceOffset, canvasSelection } from "./cursor.js";
+import { LANGUAGES } from "./languages.js";
 import { isLong, parseInBackground } from "./background.js";
-import { createEditor, lowlight } from "./editor.js";
+import { createEditor } from "./editor.js";
 import {
   ancestor,
   setBlock,
@@ -264,8 +266,9 @@ function paintState() {
   const state = $("#state");
   // "Saved" is only true until the next edit.
   const now = saveStatus?.tab === cur && (saveStatus.text !== "Saved" || !dirty) && saveStatus.text;
-  state.className = now ? "now" : dirty ? "dirty" : "";
-  state.textContent = now || (cur.sample && !dirty ? "Sample document" : cur.path ? (dirty ? "Edited" : "Saved") : dirty ? "Not saved yet" : "");
+  state.className = now ? "now" : dirty || cur.gone ? "dirty" : "";
+  state.textContent =
+    now || (cur.sample && !dirty ? "Sample document" : cur.gone ? "Moved or deleted" : cur.path ? (dirty ? "Edited" : "Saved") : dirty ? "Not saved yet" : "");
   call("documentState", { name: cur.name, path: cur.path, edited: tabs.some((t) => isDirty(t) && !t.sample) }).catch(() => {});
   files?.mark();
 }
@@ -303,7 +306,7 @@ function resetTab(text, { tree, ...props } = {}) {
   canvasTimer = sourceTimer = 0;
   Object.assign(
     cur,
-    { text, saved: text, opened: text, cms: null, name: "Untitled", path: null, fmt: {}, mtime: 0, sample: false, cmStale: false, left: 0, place: null, ctop: 0, sel: null },
+    { text, saved: text, opened: text, cms: null, name: "Untitled", path: null, fmt: {}, mtime: 0, sample: false, cmStale: false, left: 0, place: null, ctop: 0, sel: null, gone: false },
     props,
   );
   imageCache.clear();
@@ -544,12 +547,16 @@ const shortName = (path) => {
 function whyNot(e, path) {
   const folder = `\u201C${shortName(dirname(path))}\u201D`;
   const code = errCode(e);
+  if (fileRefused(e)) return `\u201C${shortName(path)}\u201D is ${/locked/.test(errText(e)) ? "locked" : "read-only"}.`;
   if (/^(ENOENT|ENOTDIR)$/.test(code)) return `the folder ${folder} isn\u2019t there any more.`;
   if (/^(EACCES|EPERM)$/.test(code)) return `you don\u2019t have permission to change files in ${folder}.`;
   if (code === "EROFS") return "that disk can only be read.";
   if (code === "ENOSPC") return "the disk is full.";
   return errText(e).replace(/\u201C([^\u201D]+)\u201D/g, (_, name) => `\u201C${shortName(name)}\u201D`);
 }
+
+// The file itself can't be changed, rather than the folder it is in.
+const fileRefused = (e) => /^(EACCES|EPERM)$/.test(errCode(e)) && /^the file is (locked|read-only)$/.test(errText(e));
 
 function toast(message, action, onAction, sticky) {
   const el = $("#toast");
@@ -810,14 +817,34 @@ async function save(as = false) {
         if (errCode(e) === "ENOENT") return 0;
         throw e;
       });
-      if (mtime && mtime !== tab.mtime) {
+      if (!mtime) {
+        tab.gone = true;
+        paintState();
         const answer = await ask(
-          `\u201C${tab.name}\u201D changed outside Pilcrow`,
-          "Another app saved this file after you opened it. Saving now replaces that version with yours.",
+          `\u201C${tab.name}\u201D isn\u2019t where it was`,
+          [
+            "Another app moved or deleted it after you opened it.",
+            "Saving it here makes a new file in its old place. If it was moved or renamed, the other copy stays as it is.",
+          ],
           [
             ["cancel", "Cancel"],
-            ["reload", "Load the other version"],
-            ["over", "Replace it", true],
+            ["here", "Save here"],
+            ["as", "Save as\u2026", true],
+          ],
+        );
+        if (answer === "as") as = true;
+        else if (answer !== "here") return false;
+      } else if (mtime !== tab.mtime) {
+        const answer = await ask(
+          `\u201C${tab.name}\u201D changed outside Pilcrow`,
+          [
+            "Another app saved this file after you opened it.",
+            "Replacing it loses that version. Loading it loses the changes you haven\u2019t saved, and Undo can\u2019t bring them back.",
+          ],
+          [
+            ["reload", "Load their version"],
+            ["over", "Replace it"],
+            ["cancel", "Cancel", true],
           ],
         );
         if (answer === "reload") {
@@ -831,8 +858,7 @@ async function save(as = false) {
           }
           resetTab(file.text, { path: tab.path, name: tab.name, fmt: file.fmt, mtime: file.mtime, tree: file.tree });
           return false;
-        }
-        if (answer !== "over") return false;
+        } else if (answer !== "over") return false;
       }
     }
     path = (!as && tab.path) || (await pickSavePath(as ? "Save as" : "Save this document", tab));
@@ -847,7 +873,7 @@ async function save(as = false) {
     const file = encode(text, tab.fmt, tab.saved);
     const mtime = await fs.write(path, file.text, file.fmt.encoding);
     const moved = path !== tab.path;
-    Object.assign(tab, { path, name: basename(path), saved: text, fmt: file.fmt, mtime, sample: false });
+    Object.assign(tab, { path, name: basename(path), saved: text, fmt: file.fmt, mtime, sample: false, gone: false });
     // Relative pictures can be found now that the document has a folder.
     if (moved && tab === cur) canvas.redraw();
     addRecent(path);
@@ -859,7 +885,9 @@ async function save(as = false) {
   } catch (e) {
     showSaveStatus(null);
     logError("Saving", tab.path || tab.name, e);
-    toast(`Couldn\u2019t save: ${whyNot(e, path || tab.path || "")}`, ...DISMISS);
+    const message = `Couldn\u2019t save: ${whyNot(e, path || tab.path || "")}`;
+    if (fileRefused(e)) toast(message + " Save your changes in another file instead.", "Save as\u2026", () => tabs.includes(tab) && (switchTab(tab), save(true)), true);
+    else toast(message, ...DISMISS);
     return false;
   } finally {
     saving = false;
@@ -1027,10 +1055,14 @@ async function checkDisk() {
   const tab = cur;
   if (!tab.path || dialogOpen || saving) return;
   const path = tab.path;
-  const mtime = await modTime(path).catch(() => 0);
-  if (tab !== cur) return;
+  const mtime = await modTime(path).catch((e) => (errCode(e) === "ENOENT" ? -1 : 0));
+  if (tab !== cur || tab.path !== path) return;
+  if (tab.gone !== mtime < 0) {
+    tab.gone = mtime < 0;
+    paintState();
+  }
   flushEdits();
-  if (!mtime || mtime === tab.mtime || isDirty()) return;
+  if (mtime <= 0 || mtime === tab.mtime || isDirty()) return;
   const file = await readFile(path).catch(() => null);
   if (tab !== cur) return;
   flushEdits();
@@ -1194,14 +1226,20 @@ const COMMANDS = {
     src: setLinePrefix(() => "- [ ] "),
     on: (s) => listKind(s) === "task",
   }),
-  outdent: cmd("Move item out", { icon: "indent-decrease", keys: "Shift-Tab", cv: liftItem, src: (view) => cm.indentLess(view), off: (s) => !sourceActive() && !liftItem(s) }),
+  outdent: cmd("Move item out", {
+    icon: "indent-decrease",
+    keys: "Shift-Tab",
+    cv: liftItem,
+    src: (view) => cm.inListItems(view.state) && cm.indentLess(view),
+    off: (s) => (sourceActive() ? !source || !cm.inListItems(source.state) : !liftItem(s)),
+  }),
   indent: cmd("Nest item", {
     icon: "indent-increase",
     md: "two spaces before the item",
     keys: "Tab",
     cv: sinkItem,
-    src: (view) => cm.indentMore(view),
-    off: (s) => !sourceActive() && !sinkItem(s),
+    src: (view) => cm.inListItems(view.state) && cm.indentMore(view),
+    off: (s) => (sourceActive() ? !source || !cm.inListItems(source.state) : !sinkItem(s)),
   }),
   link: cmd("Link", {
     icon: "link",
@@ -2219,15 +2257,51 @@ function setView(view) {
     return toast("The canvas can\u2019t show this document yet, but its Markdown is safe to edit.");
   const from = prefs.view === "split" ? scrollLead : prefs.view === "markdown" ? "source" : "canvas";
   const pos = view !== prefs.view ? scrollPosition(from) : null;
+  const typedIn = prefs.view === "split" ? focusSide : prefs.view === "markdown" ? "source" : "canvas";
+  const typeIn = view === "markdown" ? "source" : "canvas";
+  const carried = view !== prefs.view && typedIn !== typeIn ? carryCursor(typedIn) : null;
   prefs.view = view;
   savePrefs();
-  focusSide = view === "markdown" ? "source" : "canvas";
+  focusSide = typeIn;
   if (view !== "canvas") syncSource();
   applyPrefs();
   find.refresh();
   (view === "markdown" ? source : canvas.view).focus({ preventScroll: true });
   scrollLead = view === "split" ? from : view === "markdown" ? "source" : "canvas";
-  if (pos) for (const side of view === "split" ? ["canvas", "source"] : [scrollLead]) applyScroll(side, pos);
+  if (carried) showCursor(typeIn, carried.down);
+  if (pos) for (const side of view === "split" ? ["canvas", "source"] : [scrollLead]) if (!carried || side !== typeIn) applyScroll(side, pos);
+}
+
+// Carry the selection to the other side: { down } where the cursor stood in view, or null.
+function carryCursor(side) {
+  if (!source || cur.broken) return null;
+  syncSource();
+  const { state } = canvas.view;
+  const el = scrollers[side]();
+  const sel = side === "canvas" ? state.selection : source.state.selection.main;
+  const at = side === "canvas" ? canvas.view.coordsAtPos(sel.head) : source.coordsAtPos(sel.head);
+  const top = el.getBoundingClientRect().top;
+  const down = at && at.top >= top && at.top < top + el.clientHeight ? at.top - top : null;
+  if (side === "canvas") {
+    const head = sourceOffset(state.doc, cur.gen, cur.text, sel.head, !sel.empty && sel.head < sel.anchor);
+    if (head == null) return null;
+    const anchor = sel.empty ? head : sourceOffset(state.doc, cur.gen, cur.text, sel.anchor, sel.anchor < sel.head) ?? head;
+    source.dispatch({ selection: { anchor, head } });
+  } else {
+    const head = canvasSelection(state.doc, cur.gen, cur.text, sel.head);
+    if (!head) return null;
+    const anchor = sel.empty ? head : canvasSelection(state.doc, cur.gen, cur.text, sel.anchor) || head;
+    canvas.view.dispatch(state.tr.setSelection(TextSelection.between(anchor.$head, head.$head)));
+  }
+  return { down };
+}
+
+// Scroll a side to its cursor, down from the top as given, or to the middle.
+function showCursor(side, down) {
+  if (side === "source") return source.dispatch({ effects: cm.scrollToDown(source.state.selection.main.head, down) });
+  const el = scrollers.canvas();
+  const at = canvas.view.coordsAtPos(canvas.view.state.selection.head);
+  el.scrollTop += at.top - el.getBoundingClientRect().top - (down ?? el.clientHeight / 2);
 }
 
 const outlineShown = () => prefs.sidebar && prefs.side === "outline";
@@ -2451,7 +2525,7 @@ addEventListener("error", (e) => {
   }
 });
 
-$("#langs").append(...lowlight.listLanguages().sort().map((lang) => h("option", { value: lang })));
+$("#langs").append(...LANGUAGES.map(([, name]) => name).sort((x, y) => x.localeCompare(y)).map((name) => h("option", { value: name })));
 
 // What "/" offers: the blocks on the toolbar, and other names for them.
 const SLASH = {

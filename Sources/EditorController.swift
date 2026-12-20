@@ -163,38 +163,64 @@ final class EditorController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
 
     // Settle the page's edits, then write every backup to disk. The page hands
     // over what it hasn't heard back about: those messages may still be on their
-    // way, and the app is about to go.
-    func flush(then done: @escaping @MainActor @Sendable () -> Void) {
-        // First let files being saved or renamed finish, so that the backups have
-        // their new names. A disk that has gone away mustn't keep the app open.
+    // way, and the app is about to go. done(false): the page didn't answer, and
+    // only the backups it sent before are on disk.
+    func flush(then done: @escaping @MainActor @Sendable (_ answered: Bool) -> Void) {
         afterFlush = done
-        let limit = Timer(timeInterval: 10, repeats: false) { [weak self] _ in
-            MainActor.assumeIsolated { self?.handOver() }
+        // A page that is stuck mustn't keep the app open.
+        let stuck = after(3) { [weak self] in self?.finish(answered: false) }
+        webView.evaluateJavaScript("0") { [weak self] _, _ in
+            MainActor.assumeIsolated {
+                stuck.invalidate()
+                self?.settleFiles()
+            }
         }
-        RunLoop.main.add(limit, forMode: .common)
+    }
+
+    // First let files being saved or renamed finish, so that the backups have
+    // their new names. A disk that has gone away mustn't keep the app open.
+    private func settleFiles() {
+        guard afterFlush != nil else { return }
+        let limit = after(10) { [weak self] in self?.handOver() }
         webView.callAsyncJavaScript("await window.pilcrow?.settled()", in: nil, in: .page) { [weak self] _ in
             limit.invalidate()
             self?.handOver()
         }
     }
 
-    // What to do once everything is safe. Cleared when it starts, so that it
-    // happens once.
-    private var afterFlush: (@MainActor @Sendable () -> Void)?
+    // Run once: when everything is safe, or when the page has stopped answering.
+    private var afterFlush: (@MainActor @Sendable (_ answered: Bool) -> Void)?
+    private var handingOver = false
 
     private func handOver() {
-        guard let done = afterFlush else { return }
-        afterFlush = nil
-        webView.evaluateJavaScript("window.pilcrow ? pilcrow.flush() : {}") { [store] changes, _ in
+        guard afterFlush != nil, !handingOver else { return }
+        handingOver = true
+        // Settling a long document's edits can take seconds, but not this long.
+        let limit = after(10) { [weak self] in self?.finish(answered: false) }
+        webView.evaluateJavaScript("window.pilcrow ? pilcrow.flush() : {}") { [weak self, store] changes, _ in
             MainActor.assumeIsolated {
+                limit.invalidate()
                 for (key, value) in changes as? [String: Any] ?? [:] {
                     if let value = value as? String { store.set(key: key, value: value) } else { store.drop(key: key) }
                 }
-                store.waitForWrites()
-                FileOps.waitForWrites()
-                done()
+                self?.finish(answered: true)
             }
         }
+    }
+
+    private func finish(answered: Bool) {
+        handingOver = false
+        guard let done = afterFlush else { return }
+        afterFlush = nil
+        store.waitForWrites()
+        FileOps.waitForWrites()
+        done(answered)
+    }
+
+    private func after(_ seconds: TimeInterval, _ work: @escaping @MainActor () -> Void) -> Timer {
+        let timer = Timer(timeInterval: seconds, repeats: false) { _ in MainActor.assumeIsolated { work() } }
+        RunLoop.main.add(timer, forMode: .common)
+        return timer
     }
 
     // The menu bar sends each item's action name here.
@@ -218,6 +244,10 @@ final class EditorController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
         webView.evaluateJavaScript("window.pilcrow && void pilcrow.plainPaste()") { [webView] _, _ in
             MainActor.assumeIsolated { _ = NSApp.sendAction(paste, to: webView, from: nil) }
         }
+    }
+
+    @objc func showAbout(_ sender: Any?) {
+        NSApp.orderFrontStandardAboutPanel(options: [.credits: Credits.text()])
     }
 
     @objc func makeDefaultApp(_ sender: Any?) {

@@ -18,11 +18,12 @@ export function clearMarks(tr, from, to) {
 // Where each letter of a piece of source ends up in the text it stands for:
 // escapes and entities are shorter there, and the marks and spaces that start
 // a line in a quote or a list are gone. Null when the two can't be lined up.
-export function letters(source, text) {
+// literal: the source is code, where escapes and entities are only text.
+export function letters(source, text, literal = false) {
   const places = [];
   let at = 0;
   for (let i = 0; i < source.length; ) {
-    const raw = /^(?:\\[!-/:-@[-`{-~]|&(?:#\d{1,7}|#x[\da-f]{1,6}|[\da-z]{1,31});)/i.exec(source.slice(i, i + 40))?.[0];
+    const raw = !literal && /^(?:\\[!-/:-@[-`{-~]|&(?:#\d{1,7}|#x[\da-f]{1,6}|[\da-z]{1,31});)/i.exec(source.slice(i, i + 40))?.[0];
     const meant = raw && decodeString(raw);
     const size = raw && meant !== raw && text.startsWith(meant, at) ? raw.length : 1;
     for (let k = 0; k < size; k++) places.push(at);
@@ -42,7 +43,7 @@ export function clearMarkdown(text, from, to) {
   const tr = new Transform(doc);
   doc.descendants((node, pos) => {
     const layout = sourceLayout(node);
-    if (!layout) return;
+    if (!layout?.spans) return;
     // A selection that ends where a block starts doesn't include it. A cursor there does.
     if (from < to ? layout.from >= to || layout.to <= from : layout.from > to || layout.to < from) return;
     let at = pos + 1;

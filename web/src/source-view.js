@@ -180,6 +180,23 @@ export function activeFormats(state) {
   return on;
 }
 
+// Whether every line of the selection with text on it is in a list item.
+export function inListItems(state) {
+  const tree = syntaxTree(state);
+  const { from, to } = state.selection.main;
+  let any = false;
+  for (let n = state.doc.lineAt(from).number; n <= state.doc.lineAt(to).number; n++) {
+    const line = state.doc.line(n);
+    const start = line.text.search(/\S/);
+    if (start < 0) continue;
+    let node = tree.resolveInner(line.from + start, 1);
+    while (node && node.name !== "ListItem") node = node.parent;
+    if (!node) return false;
+    any = true;
+  }
+  return any;
+}
+
 // menuKeys: the shortcuts that belong to the menu bar. onEdit(): it was typed
 // in. onSelect(update): its text, selection or focus changed.
 export function createSource(parent, { menuKeys, onEdit, onSelect }) {
@@ -222,6 +239,9 @@ export function syncText(view, want) {
 export const isolate = (view) => view.dispatch({ annotations: isolateHistory.of("full") });
 
 export const scrollToTop = (pos) => EditorView.scrollIntoView(pos, { y: "start", yMargin: 20 });
+// Scroll so that pos stands down from the top of the view, or in the middle.
+export const scrollToDown = (pos, down) =>
+  EditorView.scrollIntoView(pos, down == null ? { y: "center" } : { y: "start", yMargin: down });
 
 // Mark every match of a search, or none without one.
 export function showMatches(view, spec) {

@@ -10,6 +10,7 @@ FLAGS=(-target arm64-apple-macos14.5 -swift-version 6)
 echo "▶ Swift tests"
 # Tests/main.swift is a small program of checks.
 xcrun swiftc "${FLAGS[@]}" \
+  "$ROOT/Sources/Credits.swift" \
   "$ROOT/Sources/FileOps.swift" \
   "$ROOT/Sources/JSLiteral.swift" \
   "$ROOT/Sources/Pictures.swift" \

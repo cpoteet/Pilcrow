@@ -26,7 +26,7 @@ const cases = [
   ["reference links", "See [docs][d] and ![pic *x*](a_b.png).\n\n[d]: https://example.com\n", "See docs and ![pic x](a_b.png).\n\n[d]: https://example.com\n"],
   ["escapes, snake_case and addresses", "Keep \\*this\\* and snake_case_name at https://example.com/a_b_c\n", "Keep \\*this\\* and snake_case_name at https://example.com/a_b_c\n"],
   ["text that would become something else", "# 1. First\n\n**- not a list**\n", "1\\. First\n\n\\- not a list\n"],
-  ["tables", "| **a** | `b` |\n| --- | --- |\n| [c](d) | e |\n", "| a | b |\n| - | - |\n| c | e |\n"],
+  ["tables", "| **a** | `b` |\n| --- | --- |\n| [c](d) | e |\n", "| a | b |\n| --- | --- |\n| c | e |\n"],
 ];
 
 for (const [name, input, want] of cases)

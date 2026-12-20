@@ -74,12 +74,17 @@ enum FileOps {
     static func write(_ path: String, data: Data) throws -> Double {
         let url = URL(fileURLWithPath: target(path))
         let files = FileManager.default
+        var isFolder: ObjCBool = false
+        let exists = files.fileExists(atPath: url.path, isDirectory: &isFolder)
+        // The page tells these from a folder it may not write in by their words.
+        if exists, !isFolder.boolValue, !files.isWritableFile(atPath: url.path) {
+            let locked = (try? files.attributesOfItem(atPath: url.path))?[.immutable] as? Bool == true
+            throw FileError(locked ? "EPERM: the file is locked" : "EACCES: the file is read-only")
+        }
         do {
-            var isFolder: ObjCBool = false
-            if files.fileExists(atPath: url.path, isDirectory: &isFolder) {
+            if exists {
                 // Swapping a file in would throw away everything in a folder.
                 guard !isFolder.boolValue else { throw POSIXError(.EISDIR) }
-                guard files.isWritableFile(atPath: url.path) else { throw POSIXError(.EACCES) }
                 try replace(url, with: data)
             } else {
                 try data.write(to: url, options: .atomic)

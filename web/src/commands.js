@@ -1,8 +1,8 @@
 // Editing commands for the canvas.
-import { TextSelection, NodeSelection } from "prosemirror-state";
+import { Selection, TextSelection, NodeSelection } from "prosemirror-state";
 import { liftTarget } from "prosemirror-transform";
 import { NodeRange } from "prosemirror-model";
-import { setBlockType, toggleMark, wrapIn } from "prosemirror-commands";
+import { setBlockType, toggleMark, wrapIn, exitCode } from "prosemirror-commands";
 import { liftListItem, sinkListItem, splitListItem, wrapInList } from "prosemirror-schema-list";
 import {
   addRowAfter,
@@ -341,3 +341,28 @@ export const listEnter = (state, dispatch) => {
 };
 
 export { isInTable, goToNextCell, selectedRect };
+
+// Down arrow in code with nowhere below to go: a paragraph after it, as Shift-Return makes.
+export function leaveCodeAtEnd(state, dispatch, view) {
+  const { $head, empty } = state.selection;
+  if (!empty || !$head.parent.type.spec.code || (view && !view.endOfTextblock("down"))) return false;
+  if (Selection.findFrom(state.doc.resolve($head.after()), 1, true)) return false;
+  return exitCode(state, dispatch);
+}
+
+// Backspace at the start of a line just after a list or a quote: it joins the end of the last item, not a new one.
+export function joinAfterList(state, dispatch) {
+  const { $cursor } = state.selection;
+  if (!$cursor || $cursor.parentOffset || $cursor.parent.type !== nodes.paragraph) return false;
+  const index = $cursor.index($cursor.depth - 1);
+  const before = index ? $cursor.node(-1).child(index - 1) : null;
+  if (!before || !/^(bullet_list|ordered_list|blockquote)$/.test(before.type.name)) return false;
+  const end = Selection.near(state.doc.resolve($cursor.before()), -1);
+  // Only text joins text: an item that ends in code keeps the usual Backspace.
+  if (!end.empty || end.$head.parent.type !== nodes.paragraph) return false;
+  if (dispatch) {
+    const tr = state.tr.delete($cursor.before(), $cursor.after()).insert(end.head, $cursor.parent.content);
+    dispatch(tr.setSelection(TextSelection.create(tr.doc, end.head)).scrollIntoView());
+  }
+  return true;
+}

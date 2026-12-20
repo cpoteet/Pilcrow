@@ -36,3 +36,48 @@ test("deleting a column leaves the cursor in its row", () => {
 test("deleting the only row of a table does nothing", () => {
   assert.equal(inCell("| a |\n| - |\n", "a", tableCommands.deleteRow)[0], "| a |\n| - |\n");
 });
+
+test("Down arrow leaves a block of code that ends the document", async () => {
+  const { leaveCodeAtEnd } = await import("../src/commands.js");
+  const down = (text, onLastLine = true) => {
+    const { doc, gen } = parseMarkdown(text);
+    let at = 0;
+    doc.descendants((node, pos) => {
+      if (node.type.name === "code_block") at = pos + 1;
+    });
+    const view = { state: EditorState.create({ doc, selection: TextSelection.create(doc, at) }), endOfTextblock: () => onLastLine };
+    const done = leaveCodeAtEnd(view.state, (tr) => (view.state = view.state.apply(tr)), view);
+    return [done, view.state.selection.$from.parent.type.name, serializeDoc(view.state.doc, gen)];
+  };
+  assert.deepEqual(down("```\ncode\n```\n").slice(0, 2), [true, "paragraph"]);
+  assert.deepEqual(down("- item\n\n  ```\n  code\n  ```\n").slice(0, 2), [true, "paragraph"], "in a list at the end");
+  assert.equal(down("```\ncode\n```\n\ntext\n")[0], false, "unless there is a place below");
+  assert.equal(down("```\ncode\nmore\n```\n", false)[0], false, "or the cursor isn't on its last line");
+  assert.equal(down("```\ncode\n```\n")[2], "```\ncode\n```\n", "an empty paragraph isn't written");
+});
+
+test("Backspace at the start of a line after a list or a quote joins it to the last item", async () => {
+  const { joinAfterList } = await import("../src/commands.js");
+  const { nodes } = await import("../src/schema.js");
+  const back = (text) => {
+    const parsed = parseMarkdown(text);
+    const doc = parsed.doc.type.create(null, [...parsed.doc.content.content, nodes.paragraph.create()]);
+    let state = EditorState.create({ doc, selection: TextSelection.create(doc, doc.content.size - 1) });
+    const done = joinAfterList(state, (tr) => (state = state.apply(tr)));
+    const { $head } = state.selection;
+    return [done, serializeDoc(state.doc, parsed.gen), $head.parent.textContent, $head.parentOffset === $head.parent.content.size];
+  };
+  assert.deepEqual(back("- one\n- two\n"), [true, "- one\n- two\n", "two", true]);
+  assert.deepEqual(back("1. one\n   - nested\n"), [true, "1. one\n   - nested\n", "nested", true]);
+  assert.deepEqual(back("> quoted\n"), [true, "> quoted\n", "quoted", true]);
+  assert.equal(back("Text\n")[0], false, "after a paragraph, Backspace joins as usual");
+  const join = (text) => {
+    const { doc, gen } = parseMarkdown(text);
+    let state = EditorState.create({ doc, selection: TextSelection.create(doc, doc.content.size - doc.lastChild.nodeSize + 1) });
+    joinAfterList(state, (tr) => (state = state.apply(tr)));
+    const { $head } = state.selection;
+    return [serializeDoc(state.doc, gen), $head.parent.textBetween(0, $head.parentOffset)];
+  };
+  assert.deepEqual(join("- one\n- two\n\nSome *text*\n"), ["- one\n- twoSome *text*\n", "two"]);
+  assert.deepEqual(join("> quoted\n\nmore\n"), ["> quotedmore\n", "quoted"]);
+});
