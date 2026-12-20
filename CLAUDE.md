@@ -23,6 +23,8 @@ README.md is the user guide. Everything about the code is here.
   - `SchemeHandler.swift`: serves the page at `pilcrow://app/` and pictures on
     disk at `pilcrow://file/`.
   - `MainMenu.swift`: the menu bar. Most items run a named action in the page.
+  - `JSLiteral.swift`: strings and arrays written safely into JavaScript, for
+    calls into the page.
 - `web/src/` is the editor page:
   - `mdast.js` parses Markdown, and `background.js` does so in a worker,
     `parser.js`, for long documents.
@@ -76,11 +78,13 @@ README.md is the user guide. Everything about the code is here.
   - `word.js`: exported Word files, written from the document itself. Nothing but
     Word itself shows whether a change there is right, so open the file in Word.
   - `native.js`: the page's side of the bridge, and saved state.
+  - `paths.js`: file paths for display, and the errno-style errors from file calls.
+  - `dom.js`: small DOM helpers. `icons.js`: the toolbar's Lucide icons.
 - `Resources/web/` is what ships: `index.html` (markup and styles), fonts, and
   `app.js`, `source-view.js`, `chunk.js` (what those two share), `word.js` and
   `parser.js`, which are built from `web/src/` and committed.
-- `Tests/main.swift` checks the Swift side; `web/test/` the Markdown engine and
-  the Markdown view's commands. CodeMirror looks at the page as it loads, so a
+- `Tests/main.swift` checks the Swift side; `web/test/` the page: the Markdown
+  engine, cutting and pasting, the Markdown view's commands and more. CodeMirror looks at the page as it loads, so a
   test that imports `source-view.js` stubs `document` first (`source-enter.test.js`).
 
 ## Build and test

@@ -61,6 +61,12 @@ Press ⌘F. Matches light up as you type, and **Aa** makes capitals count.
 
 Select some text and press ⌘K to add a link. For pictures, use the **Image** button and choose a file or paste a web address. The **Table** button lets you pick a size, and the **⋯** button beside a table adds, aligns and removes rows and columns.
 
+### Cut, copy and paste
+
+Cut a whole list, quote, code block, table, or whole rows or columns of one, and it's gone, with nothing left behind. Paste it straight back and it returns exactly as it was. Paste it somewhere else and it fits in: list items join the list you paste into, and rows and columns go in beside the ones at the cursor.
+
+Copying and pasting within Pilcrow keeps formatting, footnotes and front matter. **Edit › Paste as Plain Text** leaves the formatting out.
+
 ### Sharing
 
 The **Export** button makes a PDF, a Word document, or a web page with your pictures built in. In Word, headings, lists, footnotes and links are Word's own, so the document is easy to keep working on. **Copy as Rich Text** is for pasting into an email or a word processor.

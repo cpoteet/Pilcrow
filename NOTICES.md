@@ -12,7 +12,7 @@ Pilcrow includes the software and fonts below. Each keeps its own license.
   Copyright (C) 2020 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
 - @marijn/find-cluster-break  
   Copyright (C) 2024 by Marijn Haverbeke <marijn@haverbeke.berlin>
-- ccount, fault, mdast-util-to-string, unist-util-is  
+- ccount, character-entities, fault, mdast-util-to-string, unist-util-is  
   Copyright (c) 2015 Titus Wormer <tituswormer@gmail.com>
 - crelt  
   Copyright (C) 2020 by Marijn Haverbeke <marijn@haverbeke.berlin>
