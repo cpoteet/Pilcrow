@@ -32,8 +32,20 @@ README.md is the user guide. Everything about the code is here.
   - `cursor.js`: the cursor carried between the canvas and the Markdown view when
     the view changes, parsing only the block it is in.
   - `schema.js`, `editor.js`, `commands.js`: the canvas (ProseMirror).
-  - `cut.js`: cutting a whole list or quote leaves an empty one in its place, so
-    pasting it back doesn't merge it into the next block or lose its nesting.
+  - `cut.js`: cutting the whole of any block removes it, and pasting puts it
+    back. Whole means all its text, even to the next line's start or from the
+    end of the line before; a picture alone on its line; a whole table, or whole
+    rows or columns of one. When a block can't go alone (a list's only item),
+    what holds it goes; the document is left an empty line. The clipboard holds
+    the blocks as themselves (items in their list), except prose that is only
+    copied, which pastes into a line. Pasting where the cut left the cursor
+    puts back exactly what it took. The cursor never lands in code, which takes
+    a paste as plain text. Lists pasted into a list become items, whole rows or
+    columns pasted into a table go in beside the cursor's (other cells
+    overwrite), blocks pasted into a table cell become its text, and text from a
+    line's start in a list or quote pastes back without a second one around it.
+    Dragging whole blocks moves them. Its `handlePaste` must come before
+    `tableEditing`'s (`cut.test.js`).
     Copied HTML carries what the schema needs to read it back the same
     (`clipboard.test.js`).
   - `source-view.js`: the Markdown view (CodeMirror, reading GitHub's Markdown),

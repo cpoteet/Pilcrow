@@ -87,7 +87,7 @@ Press ⌘/ in Pilcrow for all of them, next to the Markdown for each kind of for
 | Show or hide the sidebar           | ⌃⌘S                 |
 | Show or hide the outline           | ⇧⌘O                 |
 | Next or previous tab               | ⌃Tab, ⌃⇧Tab         |
-| Headings 1 to 6, plain text        | ⌥⌘1 to ⌥⌘6, ⌥⌘0     |
+| Headings 1 to 6, text              | ⌥⌘1 to ⌥⌘6, ⌥⌘0     |
 | Bold, italic, code                 | ⌘B, ⌘I, ⌘E          |
 | Link                               | ⌘K                  |
 | Bulleted, numbered, task list      | ⇧⌘8, ⇧⌘7, ⇧⌘9       |

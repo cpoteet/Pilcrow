@@ -86,6 +86,10 @@ test("blocks that aren't closed come first, then the rest in order, with where e
   assert.deepEqual(found.map((p) => [p.what, p.offset, p.line]), [["Code block", 13, 3], ["Footnote [^z]", 0, 1], ["Link [b]", 8, 1]]);
 });
 
-test("a note taken in by a code block that isn't closed", () => {
-  assert.deepEqual(problems("A note[^1].\n\n```\ncode\n``\n\n[^1]: The note.\n"), ["Code block at line 3 isn\u2019t closed", "Footnote [^1] at line 1 has no note"]);
+test("a footnote or link whose definition an unclosed block takes in isn't a problem of its own", () => {
+  const md = "A note[^1], a [link][a] and [^2].\n\n``js\ncode\n```\n\nMore.\n\n[^1]: The note.\n\n[A]:  https://example.com\n";
+  assert.deepEqual(problems("A note[^1].\n\n```\ncode\n``\n\n[^1]: The note.\n"), ["Code block at line 3 isn\u2019t closed"]);
+  assert.deepEqual(problems(md), ["Code block at line 5 isn\u2019t closed", "Footnote [^2] at line 1 has no note"]);
+  const quoted = "A note[^x].\n\n> <!--\n>\n> [^x]: The note.\n";
+  assert.deepEqual(problems(quoted), ["Comment at line 3 isn\u2019t closed"]);
 });

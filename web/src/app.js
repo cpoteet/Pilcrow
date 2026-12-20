@@ -1272,7 +1272,7 @@ const COMMANDS = {
     src: (view) => cm.redo(view),
     off: () => (sourceActive() ? !cm.redoDepth(source.state) : !redoDepth(canvas.view.state)),
   }),
-  text: cmd("Plain text", {
+  text: cmd("Text", {
     label: "Text",
     md: "no marks",
     keys: "Mod-Alt-0",
@@ -1745,7 +1745,7 @@ function imageDialog() {
     placeholder: "https:// or pictures/photo.png",
   });
   const picked = src ? source.state.sliceDoc(source.state.selection.main.from, source.state.selection.main.to) : "";
-  const [alt, altField] = field("Description (alt text)", { value: existing?.alt || (picked.includes("\n") ? "" : picked), spellcheck: true });
+  const [alt, altField] = field("Alt text", { value: existing?.alt || (picked.includes("\n") ? "" : picked), spellcheck: true });
   const choose = h("button", {
     type: "button",
     className: "btn",
@@ -1802,12 +1802,15 @@ function tableDialog(anchor) {
   const src = sourceActive();
   if (!src && isInTable(canvas.view.state)) return tableMenu();
   const note = h("p", { textContent: "Pick a size" });
-  const grid = h("div", { className: "grid" });
+  const grid = h("div", { className: "grid", tabIndex: -1 });
   const cells = [];
   const mark = (rows, cols) => {
     cells.forEach((c, i) => c.classList.toggle("on", Math.floor(i / 8) < rows && i % 8 < cols));
-    note.textContent = `${cols} ${cols > 1 ? "columns" : "column"}, ${rows} ${rows > 1 ? "rows" : "row"} with the heading`;
+    note.textContent = rows
+      ? `${cols} ${cols > 1 ? "columns" : "column"}, ${rows} ${rows > 1 ? "rows" : "row"} with the heading`
+      : "Pick a size";
   };
+  grid.onpointerleave = () => mark(0, 0);
   for (let i = 0; i < 48; i++) {
     const rows = Math.floor(i / 8) + 1;
     const cols = (i % 8) + 1;
@@ -1828,8 +1831,7 @@ function tableDialog(anchor) {
   }
   showPopover(anchor || toolButtons.table, grid, note);
   if (!src) canvas.hold(canvas.view.state.selection);
-  mark(3, 3);
-  cells[18].focus({ preventScroll: true });
+  grid.focus({ preventScroll: true });
 }
 
 // ---------------------------------------------------------------- the floating bar (links, images)
@@ -2168,7 +2170,7 @@ function paintWhere() {
   else if (type === "frontmatter") add("Front matter", "---");
   else if (type === "horizontal_rule") add("Divider", "---");
   else if (type === "image") add("Image", "![description](address)");
-  else if (!parts.length) add("Plain text");
+  else if (!parts.length) add("Text");
   for (const k of ["bold", "italic", "strike", "code", "link"]) if (COMMANDS[k].on(state)) add(COMMANDS[k].name, COMMANDS[k].md);
   where.replaceChildren(...parts);
 }
@@ -2724,7 +2726,7 @@ slash = createSlash({
   items: Object.entries(SLASH).map(([name, aliases]) => ({
     name,
     aliases,
-    label: name === "text" ? "Text" : COMMANDS[name].name,
+    label: COMMANDS[name].name,
     icon: icons[COMMANDS[name].icon] || (name === "text" ? "T" : `H${name[1]}`),
     hint: name === "text" ? "" : COMMANDS[name].md,
   })),

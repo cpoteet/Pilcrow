@@ -10,7 +10,7 @@ import { dropCursor } from "prosemirror-dropcursor";
 import { gapCursor } from "prosemirror-gapcursor";
 import { tableEditing, goToNextCell, isInTable } from "prosemirror-tables";
 import { icons } from "./icons.js";
-import { cutLeavesLine } from "./cut.js";
+import { cutWhole } from "./cut.js";
 import { search } from "prosemirror-search";
 import { createHighlightPlugin } from "prosemirror-highlight";
 import { createParser } from "prosemirror-highlight/lowlight";
@@ -411,9 +411,9 @@ export function createEditor(mount, { onChange, onSelect, resolveImage, style, s
     history({ newGroupDelay: 600 }),
     dropCursor({ color: "var(--accent)", width: 2 }),
     gapCursor(),
+    cutWhole,
     tableEditing(),
     tableShape,
-    cutLeavesLine,
     search(),
     held,
     highlight,

@@ -93,7 +93,7 @@ enum MainMenu {
 
         // Format
         let format = submenu(main, "Format")
-        action(format, "Plain Text", "text", "0", [.command, .option], target: target)
+        action(format, "Text", "text", "0", [.command, .option], target: target)
         for level in 1...6 {
             action(format, "Heading \(level)", "h\(level)", "\(level)", [.command, .option], target: target)
         }

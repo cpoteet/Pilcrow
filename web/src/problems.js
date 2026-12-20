@@ -16,6 +16,9 @@ const HTML_ENDS = [
 // A footnote, or a link's [label], that stayed text because nothing defines it.
 const LOOSE_NOTE = /(?<!\\)\[\^([^\]\s]+)\]/g;
 const LOOSE_LINK = /(?<!\\)\[((?:[^[\]\\]|\\.)*)\]\[((?:[^[\]\\]|\\.)*)\]/g;
+// A footnote's or a link's definition, as it starts a line.
+const DEFINITION = /^[ \t>]*\[((?:[^[\]\\]|\\.)+)\]:/gm;
+const normal = (text) => text.replace(/\s+/g, " ").trim().toLowerCase();
 
 function unclosedFence(src) {
   const open = OPEN_FENCE.exec(src);
@@ -53,16 +56,27 @@ export function findProblems(tree, source) {
   const lineAt = lineFinder(source);
   const add = (offset, what, why) => found.push({ offset, line: lineAt(offset), what, why });
   const slice = (node) => source.slice(node.position.start.offset, node.position.end.offset);
+  // Labels defined inside a block that isn't closed, so undefined only because of it.
+  const takenIn = new Set();
+  const unclosed = (node, what) => {
+    for (const m of slice(node).matchAll(DEFINITION)) takenIn.add(normal(m[1]));
+    add(node.position.start.offset, what, UNCLOSED);
+  };
+  const loose = new Map();
+  const addLoose = (key, ...problem) => {
+    add(...problem);
+    loose.set(found.at(-1), normal(key));
+  };
 
   const visit = (node, phrasing = false) => {
     if (!node.position) return;
     switch (node.type) {
       case "code":
-        if (unclosedFence(slice(node))) add(node.position.start.offset, "Code block", UNCLOSED);
+        if (unclosedFence(slice(node))) unclosed(node, "Code block");
         return;
       case "html": {
         const what = !phrasing && unclosedHtml(slice(node));
-        if (what) add(node.position.start.offset, what, UNCLOSED);
+        if (what) unclosed(node, what);
         return;
       }
       case "table": {
@@ -73,12 +87,12 @@ export function findProblems(tree, source) {
       case "text": {
         const src = slice(node);
         const at = node.position.start.offset;
-        for (const m of src.matchAll(LOOSE_NOTE)) add(at + m.index, `Footnote [^${m[1]}]`, "has no note");
+        for (const m of src.matchAll(LOOSE_NOTE)) addLoose(`^${m[1]}`, at + m.index, `Footnote [^${m[1]}]`, "has no note");
         for (const m of src.matchAll(LOOSE_LINK)) {
           const [, words, label] = m;
           const name = label || words;
           if (!name.trim() || words.startsWith("^") || name.startsWith("^")) continue;
-          add(at + m.index + (label ? words.length + 2 : 0), `Link [${name}]`, "has no address");
+          addLoose(name, at + m.index + (label ? words.length + 2 : 0), `Link [${name}]`, "has no address");
         }
         return;
       }
@@ -89,5 +103,5 @@ export function findProblems(tree, source) {
   visit(tree);
   // A block that isn't closed comes first, as what it takes in can cause the rest.
   const swallows = (p) => (p.why === UNCLOSED ? 0 : 1);
-  return found.sort((a, b) => swallows(a) - swallows(b) || a.offset - b.offset);
+  return found.filter((p) => !takenIn.has(loose.get(p))).sort((a, b) => swallows(a) - swallows(b) || a.offset - b.offset);
 }
