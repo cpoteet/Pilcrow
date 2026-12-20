@@ -9,7 +9,7 @@ A fast, native Markdown editor for the Mac. You write on a page that looks finis
 
 ## Install
 
-1. Download **Pilcrow-1.2.0.zip** from the [Releases page](https://github.com/cpoteet/Pilcrow/releases).
+1. Download **Pilcrow-1.3.0.zip** from the [Releases page](https://github.com/cpoteet/Pilcrow/releases).
 2. Unzip it and drag **Pilcrow** into your Applications folder.
 3. Open it. The first time, a short tour shows you around.
 
