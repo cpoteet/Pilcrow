@@ -100,6 +100,10 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply {
             NSPasteboard.general.setString(args["text"] as? String ?? "", forType: .string)
             return nil
 
+        case "showSpelling":
+            NSApp.sendAction(#selector(NSText.showGuessPanel(_:)), to: controller.webView, from: nil)
+            return nil
+
         case "log":
             // The details name people's files, which other apps can read in the log.
             Self.log.error("\(args["summary"] as? String ?? "", privacy: .public) \(args["details"] as? String ?? "", privacy: .private)")

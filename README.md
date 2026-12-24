@@ -41,7 +41,7 @@ Pinch on the trackpad to zoom in or out. **Aa** at the bottom of the window sets
 
 ### Spelling
 
-Pilcrow checks spelling as you type. Grammar checking starts off: **Edit › Spelling and Grammar** turns it on and has the rest, and **Edit › Substitutions** turns smart quotes and dashes on or off. They never change code or anything you type in the Markdown view.
+Pilcrow checks spelling as you type. The toolbar's **Spelling and grammar** button goes through a document's mistakes one at a time. Grammar checking starts off: **Edit › Spelling and Grammar** turns it on and has the rest, and **Edit › Substitutions** turns smart quotes and dashes on or off. They never change code or anything you type in the Markdown view.
 
 ### Files and outline
 

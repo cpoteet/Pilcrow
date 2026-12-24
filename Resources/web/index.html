@@ -71,8 +71,8 @@ button:disabled{opacity:.35}:focus-visible{outline:2px solid var(--accent);outli
 .grp{display:flex;gap:1px;align-items:center}.grp+.grp{margin-left:8px;padding-left:8px;border-left:1px solid var(--line)}
 #tools button{display:flex;align-items:center;justify-content:center;gap:6px;min-width:32px;height:32px;padding:0 7px;font-size:13px;white-space:nowrap}
 #tools button:hover:not(:disabled){background:var(--hover)}#tools button[aria-pressed=true]{background:var(--accentwash);color:var(--accent)}
-#tools .h{font-weight:600}
-#tools .lbl{display:none}@media(min-width:1240px){#tools .lbl{display:inline}}
+#tools .h{font-weight:600}#tools svg{width:18px;height:18px}
+#tools .lbl{display:none}@media(min-width:1275px){#tools .lbl{display:inline}}
 @media(max-width:940px){#state{display:none}#title{max-width:min(34ch,100vw - 500px)}}
 @media(max-width:640px){#tools{flex-wrap:nowrap;overflow-x:auto}.grp{flex:none}.views button{padding:5px 8px}#title{max-width:min(14ch,100vw - 440px)}}
 </style>

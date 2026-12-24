@@ -39,7 +39,7 @@ import { noteKey } from "./footnotes.js";
 import { createZoom, clampZoom } from "./zoom.js";
 import { icons } from "./icons.js";
 import { $, h } from "./dom.js";
-import { isNative, storage, home, fs, dialogs, copyText, copyRich, openURL, fileURL, call } from "./native.js";
+import { isNative, storage, home, fs, dialogs, copyText, copyRich, showSpelling, openURL, fileURL, call } from "./native.js";
 import { dirname, basename, tilde, stripExt, errText, errCode, samePath, renamed } from "./paths.js";
 import { decode, encode } from "./encoding.js";
 import { createFiles } from "./files.js";
@@ -1375,6 +1375,13 @@ const COMMANDS = {
     src: (view) => !cm.inCode(view.state, view.state.doc.lineAt(view.state.selection.main.to).to) && insertDivider(view),
   }),
   footnote: cmd("Footnote", { icon: "asterisk", label: "Footnote", md: "text[^1]", cv: insertFootnote, src: notInCode(insertFootnoteText) }),
+  spelling: cmd("Spelling and grammar", {
+    icon: "spell-check",
+    ui: () => {
+      focusEditor();
+      showSpelling().catch(() => {});
+    },
+  }),
   find: cmd("Find and replace", { icon: "search", keys: "Mod-F", ui: () => (find.isOpen() ? find.close() : find.open()), pressed: () => !!find?.isOpen() }),
 };
 
@@ -1384,7 +1391,7 @@ const TOOLBAR = [
   ["bold", "italic", "strike", "code", "clear"],
   ["bullet", "ordered", "task", "outdent", "indent"],
   ["link", "image", "table", "quote", "codeblock", "rule", "footnote"],
-  ["find"],
+  ["spelling", "find"],
 ];
 
 function runCommand(name, anchor) {

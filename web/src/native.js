@@ -151,6 +151,9 @@ export const copyText = (text) =>
 // Rich text for word processors and mail, with plain text for everything else.
 export const copyRich = (html, text) => call("copy", { html, text });
 
+// The spelling window, at the next mistake, or closed if it is open.
+export const showSpelling = () => call("showSpelling");
+
 export const openURL = (url) => (handler ? call("openURL", { url }) : (window.open(url, "_blank"), Promise.resolve()));
 
 // The address an image is loaded from: local files go through the app.

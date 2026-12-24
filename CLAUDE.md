@@ -79,7 +79,10 @@ README.md is the user guide. Everything about the code is here.
     Word itself shows whether a change there is right, so open the file in Word.
   - `native.js`: the page's side of the bridge, and saved state.
   - `paths.js`: file paths for display, and the errno-style errors from file calls.
-  - `dom.js`: small DOM helpers. `icons.js`: the toolbar's Lucide icons.
+  - `dom.js`: small DOM helpers. `icons.js`: the toolbar's Lucide icons,
+    redrawn a little so they look equally heavy. At 18px a line is three pixels wide
+    on a Retina screen, and sharp only where its coordinate is an odd number of
+    thirds (3.667, 12.333, 19). A new icon needs the same, and boxes 16.667 tall.
 - `Resources/web/` is what ships: `index.html` (markup and styles), fonts, and
   `app.js`, `source-view.js`, `chunk.js` (what those two share), `word.js` and
   `parser.js`, which are built from `web/src/` and committed.
