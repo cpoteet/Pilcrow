@@ -22,8 +22,8 @@ final class EditorController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
     private var lightsNeedPlacing = false
 
     override init() {
-        // WebKit's own setting, which is off until someone turns it on.
-        UserDefaults.standard.register(defaults: ["WebContinuousSpellCheckingEnabled": true])
+        // WebKit's own settings, until someone changes them in the Edit menu. See CLAUDE.md.
+        UserDefaults.standard.register(defaults: ["WebContinuousSpellCheckingEnabled": true, "WebGrammarCheckingEnabled": false])
         let config = WKWebViewConfiguration()
         config.setURLSchemeHandler(SchemeHandler(), forURLScheme: SchemeHandler.scheme)
         config.websiteDataStore = .nonPersistent()

@@ -205,6 +205,9 @@ A release, in order:
   Markdown view, where they broke tables and front matter. `spellcheck="false"`
   doesn't stop them. The Edit menu's items go straight to the web view, which
   keeps the choices in the app's preferences.
+- Grammar checking starts off. For each word typed, WebKit marks what it finds in
+  the paragraph again and animates a picture of it, which flickers, stays behind
+  when the page scrolls, and took the page from 120 to 570 MB in a test.
 - Hide Pilcrow takes the web view out of the window, which then gives back the
   30 to 50 MB that hold what the page last drew. WebKit only does that while the
   window is on screen, so the window turns see-through, and the app hides 0.1 s
