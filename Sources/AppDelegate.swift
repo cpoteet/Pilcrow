@@ -7,12 +7,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // Files handed over by Finder before the page was ready.
     private var pendingOpen: [String] = []
 
-    func applicationWillFinishLaunching(_ notification: Notification) {
+    // Before the app runs, so that WebKit starts up while AppKit does.
+    func startEditor() {
         // Pilcrow has its own tabs, so the system's window tabs would only confuse.
         NSWindow.allowsAutomaticWindowTabbing = false
-    }
-
-    func applicationDidFinishLaunching(_ notification: Notification) {
         let controller = EditorController()
         self.controller = controller
         NSApp.mainMenu = MainMenu.build(target: controller)
@@ -24,6 +22,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
         controller.start()
+    }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.activate()
     }
 

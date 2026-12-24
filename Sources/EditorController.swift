@@ -28,7 +28,6 @@ final class EditorController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
         config.setURLSchemeHandler(SchemeHandler(), forURLScheme: SchemeHandler.scheme)
         config.websiteDataStore = .nonPersistent()
         config.preferences.isElementFullscreenEnabled = false
-        config.suppressesIncrementalRendering = true
 
         webView = EditorWebView(frame: .zero, configuration: config)
         window = NSWindow(
@@ -59,6 +58,7 @@ final class EditorController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
         webView.isInspectable = true
         #endif
 
+        webView.onWheel = { [weak self] at in self?.call("wheel", "\(at.x),\(at.y)") }
         webView.onFileDrag = { [weak self] over in self?.call("dragging", over ? "true" : "false") }
         webView.onFileDrop = { [weak self] paths in
             self?.open(paths: paths)
@@ -90,6 +90,11 @@ final class EditorController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
 
     func start() {
         webView.load(URLRequest(url: URL(string: "\(SchemeHandler.scheme)://app/index.html")!))
+        // On screen but unseen, so that the page can draw before the window is shown.
+        window.alphaValue = 0
+        window.ignoresMouseEvents = true
+        window.makeFirstResponder(webView)
+        window.makeKeyAndOrderFront(nil)
         // Show the window once the page has drawn, or soon regardless.
         Task { @MainActor [weak self] in
             try? await Task.sleep(for: .seconds(1.5))
@@ -100,7 +105,9 @@ final class EditorController: NSObject, NSWindowDelegate, WKNavigationDelegate, 
     func pageReady() {
         guard !isReady else { return }
         isReady = true
-        showWindow()
+        webView.callAsyncJavaScript("await new Promise((drawn) => requestAnimationFrame(() => setTimeout(drawn)))", in: nil, in: .page) { [weak self] _ in
+            self?.showWindow()
+        }
         // Typing goes straight into the document, not the title field.
         window.makeFirstResponder(webView)
         call("focus")

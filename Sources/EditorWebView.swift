@@ -12,6 +12,15 @@ final class EditorWebView: WKWebView {
         super.mouseDown(with: event)
     }
 
+    // A scroll by hand begins, at a place in the page. See CLAUDE.md.
+    var onWheel: ((NSPoint) -> Void)?
+
+    override func scrollWheel(with event: NSEvent) {
+        let isWheelStep = event.phase.isEmpty && event.momentumPhase.isEmpty
+        if event.phase == .began || isWheelStep { onWheel?(convert(event.locationInWindow, from: nil)) }
+        super.scrollWheel(with: event)
+    }
+
     // The page sees shortcuts first, so a stuck page would keep Command-Q from quitting.
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         if event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command,

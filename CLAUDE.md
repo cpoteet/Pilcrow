@@ -180,6 +180,16 @@ A release, in order:
   whole canvas in `canvas.redrawing`, which takes the cursor away meanwhile.
 - Parsing in the worker is only for opening a file and for pauses in typing.
   `flushEdits` parses on the spot, since saving and quitting can't wait.
+- A cursor on the page has WebKit draw it about 60 times a second as it blinks, and
+  each time go over every render layer in the document. So nothing that repeats in
+  a document (cells, code, tasks) may have its own `position` or `overflow` without
+  need. A `wheel` listener has WebKit go over all of it once more, so the page has
+  none: `EditorWebView.onWheel` tells it when a scroll by hand begins.
+- A font that arrives after a document is drawn lays all of it out again, so
+  `app.js` loads the code font as it starts.
+- The window is on screen, see-through, from the start, and shown once the page has
+  drawn, as WebKit doesn't draw in a window that isn't. `startEditor` runs before
+  the app does, so that WebKit's processes start up meanwhile.
 - Parsing leaves garbage many times the size of the text, and WebKit is slow to
   collect it in the page. The worker stops after a few idle seconds, and takes
   its garbage along.
@@ -217,3 +227,14 @@ A release, in order:
   and don't take snapshots of it first.
 - Keep screenshots and scratch files out of the repository, apart from the
   README's in `.github/images/`.
+
+## Set aside for later
+
+- Split view parses the whole document again for every key typed on the canvas, as
+  scrolling both sides together needs where each block starts in the Markdown
+  (`anchors` in `app.js`). Moving those places along with the typing instead took
+  most of that work away: with it, CPU a key at 90 KB went from 57 to 28 ms, part of
+  that from other changes. It was built in December 2026 and left out, since letters
+  appeared no sooner to the eye. If it is tried again: it must fall back to parsing
+  when the Markdown changes by more than what was typed (escapes, a list that is
+  tidied) and when it has no places to move, or the sides scroll out of step.

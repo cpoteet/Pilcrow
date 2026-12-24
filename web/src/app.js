@@ -39,7 +39,7 @@ import { noteKey } from "./footnotes.js";
 import { createZoom, clampZoom } from "./zoom.js";
 import { icons } from "./icons.js";
 import { $, h } from "./dom.js";
-import { storage, home, fs, dialogs, copyText, copyRich, openURL, fileURL, call } from "./native.js";
+import { isNative, storage, home, fs, dialogs, copyText, copyRich, openURL, fileURL, call } from "./native.js";
 import { dirname, basename, tilde, stripExt, errText, errCode, samePath, renamed } from "./paths.js";
 import { decode, encode } from "./encoding.js";
 import { createFiles } from "./files.js";
@@ -2638,6 +2638,10 @@ function buildActions() {
 
 // ---------------------------------------------------------------- start up
 
+// Before a document asks for them: a font that arrives later lays the whole page out again.
+for (const font of prefs.font === "serif" ? ["JetBrains Mono", "Literata"] : ["JetBrains Mono"])
+  for (const style of ["normal", "italic"]) document.fonts.load(`${style} 14px "${font}"`);
+
 addEventListener("error", (e) => {
   if (e.error) {
     logError("Unexpected problem", "", e.error.stack || e.error);
@@ -2832,7 +2836,8 @@ for (const [side, el] of [
   ["canvas", $("#desk")],
   ["source", $("#src")],
 ])
-  for (const type of ["wheel", "pointerdown", "touchstart", "keydown"])
+  // The app says itself when a scroll begins. See CLAUDE.md.
+  for (const type of ["pointerdown", "keydown", ...(isNative ? [] : ["wheel"])])
     el.addEventListener(
       type,
       (e) => {
@@ -3041,6 +3046,13 @@ window.pilcrow = {
   plainPaste: () => canvas.plainPaste(),
   // Files came, went or were renamed in these folders.
   folderChanged: (paths) => files.changed(paths),
+  // A scroll by hand begins at x, y.
+  wheel: (x, y) => {
+    const side = document.elementFromPoint(x, y)?.closest("#desk,#src");
+    if (!side) return;
+    scrollLead = side.id === "src" ? "source" : "canvas";
+    outlineBy = "view";
+  },
   // Files are being dragged over the window.
   dragging: (on) => (dropZone.hidden = !on),
   // In full screen the traffic lights are gone, so the bar needs no room for them.
