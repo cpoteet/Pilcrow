@@ -86,6 +86,12 @@ README.md is the user guide. Everything about the code is here.
 - `Resources/web/` is what ships: `index.html` (markup and styles), fonts, and
   `app.js`, `source-view.js`, `chunk.js` (what those two share), `word.js` and
   `parser.js`, which are built from `web/src/` and committed.
+- `website/` is the home page, published to GitHub Pages by
+  `.github/workflows/pages.yml` when a change to it is pushed. It is one paragraph
+  and a download button, on purpose. `entrance.js` drops the toolbar's buttons in,
+  cut from the screenshots by the positions in `KEYS`: retaking the screenshots
+  (the README's are the same files) means checking those. Look at it over HTTP, as
+  Safari doesn't load its font from a file.
 - `Tests/main.swift` checks the Swift side; `web/test/` the page: the Markdown
   engine, cutting and pasting, the Markdown view's commands and more. CodeMirror looks at the page as it loads, so a
   test that imports `source-view.js` stubs `document` first (`source-enter.test.js`).
@@ -132,7 +138,10 @@ A release, in order:
    --title "Pilcrow <version>" --notes-file <notes> --target <full SHA>`.
    GitHub refuses a short SHA. The tag is made when the owner publishes, and
    only the owner publishes: `UpdateChecker` tells every copy about it.
-7. Only when the owner asks, install the published build, not `./install.sh`,
+7. Once the owner has published it, change the download link in
+   `website/index.html` to the new zip, and the size under it if that changed.
+   Before then the link would lead nowhere.
+8. Only when the owner asks, install the published build, not `./install.sh`,
    which builds a copy that isn't notarized. With Pilcrow quit, move
    `/Applications/Pilcrow.app` to the Trash, `ditto -x -k` the zip to a scratch
    folder, `ditto` the app into /Applications, and check it with `spctl`.

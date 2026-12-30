@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pilcrow, a Markdown editor for the Mac</title>
+<meta name="description" content="A fast, native Markdown editor for the Mac. You write on a page that looks finished, and Pilcrow keeps your files exactly as you wrote them.">
+<link rel="icon" href="icon.svg">
+<link rel="preload" href="Literata-normal-latin.woff2" as="font" type="font/woff2" crossorigin>
+<style>
+@font-face{font-family:Literata;font-weight:400 700;src:url(Literata-normal-latin.woff2) format("woff2")}
+@font-face{font-family:Literata;font-style:italic;font-weight:400 700;src:url(Literata-italic-latin.woff2) format("woff2")}
+@font-face{font-family:"JetBrains Mono";src:url(JetBrainsMono-normal-latin.woff2) format("woff2")}
+
+:root{
+  color-scheme:light dark;
+  --desk:light-dark(#e9e5ec,#141117);
+  --ink:light-dark(#1d1723,#ece7f0);
+  --soft:light-dark(#5f5668,#a79eb1);
+  --accent:light-dark(#2843c6,#9fb0ff);
+  --press:light-dark(#1f36a6,#b9c5ff);
+  --onaccent:light-dark(#fff,#10142b);
+  --ease:cubic-bezier(.22,1,.36,1);
+  --text:clamp(1.9rem,3.95vw,3.625rem);
+  --hang:calc(var(--text)*2);
+}
+*{box-sizing:border-box;margin:0}
+body{background:var(--desk);color:var(--ink);font-family:Literata,Georgia,serif;-webkit-font-smoothing:antialiased}
+::selection{background:var(--accent);color:var(--onaccent)}
+a:focus-visible,button:focus-visible{outline:3px solid var(--accent);outline-offset:4px;border-radius:6px}
+main,footer{width:min(1240px,100% - 2*clamp(24px,5vw,80px));margin-inline:auto}
+
+.pitch{position:relative;padding:clamp(56px,13vh,132px) 0 0 var(--hang);font-size:var(--text);line-height:1.32;letter-spacing:-.018em}
+.pitch h1,.pitch p{display:inline;font:inherit;letter-spacing:inherit}
+.pitch strong{font-weight:700;transition:font-weight .3s var(--ease)}
+.raw strong{font-weight:400;transition:none}
+.raw em{font-style:normal}
+.whole{display:inline-block}
+#link{white-space:nowrap}
+
+.mark{position:absolute;left:0;top:calc(clamp(56px,13vh,132px) + var(--text)*.3);border:0;padding:0;background:none;color:var(--accent);cursor:pointer}
+.mark svg{display:block;height:calc(var(--text)*2.06);width:auto}
+.mark span{position:absolute;bottom:calc(100% + 12px);left:0;font:400 .9375rem/1.2 Literata,Georgia,serif;letter-spacing:0;white-space:nowrap;color:var(--soft);opacity:0;transition:opacity .2s}
+.mark:hover,.mark:focus-visible{color:var(--press)}
+.mark:hover span,.mark:focus-visible span{opacity:1}
+
+.syntax{display:inline-block;width:0;overflow:clip;white-space:nowrap;vertical-align:baseline;font:400 .82em/1 "JetBrains Mono",monospace;letter-spacing:0;color:var(--accent);opacity:0;transition:width .7s var(--ease),opacity .35s}
+.markdown .syntax,.raw .syntax{width:calc(var(--n)*1ch);opacity:1}
+
+.syntax.address{font-size:.4em}
+.syntax.hung{transition:width .7s var(--ease),margin .7s var(--ease),opacity .35s}
+.markdown .syntax.hung,.raw .syntax.hung{margin-left:-1ch}
+.raw .syntax.syntax{transition:none}
+
+.get{display:inline-block;margin-top:.95em;padding:.32em .85em .38em;border-radius:.34em;font-size:.6em;line-height:1.25;letter-spacing:-.01em;background:var(--accent);color:var(--onaccent);font-weight:600;text-decoration:none;transition:background .15s}
+.get:hover{background:var(--press)}
+.needs{padding:clamp(20px,2.4vw,30px) 0 0 var(--hang);color:var(--soft);font-size:1.0625rem;line-height:1.55;text-wrap:pretty}
+
+.window{position:relative;margin-top:clamp(48px,8vh,88px)}
+.window img{display:block;width:100%;height:auto;border-radius:1.1%/1.76%;box-shadow:0 0 0 1px light-dark(#1d172314,#ffffff1f),0 40px 80px -32px light-dark(#1d172359,#000)}
+
+.key,.gap{position:absolute;overflow:hidden;pointer-events:none}
+.window :is(.key,.gap) img{position:absolute;max-width:none;border-radius:0;box-shadow:none}
+.key{z-index:2;border-radius:7px;opacity:0;will-change:transform}
+
+footer{display:flex;gap:28px;padding:clamp(40px,6vw,72px) 0 48px;font-size:1.0625rem}
+footer a{color:var(--soft);text-decoration-thickness:1px;text-underline-offset:4px;padding:8px 0}
+footer a:hover{color:var(--accent)}
+
+@media(max-width:760px){
+  :root{--hang:0px;--text:clamp(1.45rem,7.6vw,2.6rem)}
+  .pitch{padding-top:40px}
+  .mark{position:relative;top:0;display:block;margin-bottom:22px}
+  .mark svg{height:56px}
+  .mark span{top:50%;bottom:auto;left:calc(100% + 16px);translate:0 -50%}
+  .pitch h1 br,.pitch p br:not(:last-of-type){display:none}
+  .get{margin-top:.8em;font-size:.76em}
+  .syntax.address{display:none}
+  .window{margin-right:calc(-1*clamp(24px,5vw,80px));overflow-x:clip}
+  .window img{width:230%;max-width:none;border-radius:10px}
+}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<main>
+  <div class="pitch" id="pitch">
+    <button class="mark" type="button" aria-pressed="false" aria-label="Show the Markdown">
+      <svg viewBox="2.7 1 15.3 20" aria-hidden="true"><path fill="currentColor" d="M8.5 1H18v2.6h-2V21h-2.7V3.6h-2.2V21H8.4v-8.4A5.8 5.8 0 0 1 8.5 1z"/></svg>
+      <span aria-hidden="true">Show the Markdown</span>
+    </button>
+    <h1><span class="whole" id="bold"><span class="syntax" style="--n:2" aria-hidden="true">**</span><strong>Pilcrow</strong><span class="syntax" style="--n:2" aria-hidden="true">**</span></span> is a fast, native Markdown <br>editor for the Mac.</h1>
+    <p>You write on a page <br>that looks finished, and it keeps your <br>files <span class="whole" id="italic"><span class="syntax" style="--n:1" aria-hidden="true">*</span><em>exactly</em><span class="syntax" style="--n:1" aria-hidden="true">*</span></span> as you wrote them. <br><span id="link"><span class="syntax hung" style="--n:1" aria-hidden="true">[</span><a class="get" href="https://github.com/cpoteet/Pilcrow/releases/download/v1.5.0/Pilcrow-1.5.0.zip">Download it free</a><span class="syntax" style="--n:1" aria-hidden="true">]</span><span class="syntax address" style="--n:13" aria-hidden="true">(Pilcrow.zip)</span></span></p>
+  </div>
+  <p class="needs">A 1.2 MB download for Apple silicon Macs with macOS 14.5 or later.</p>
+  <div class="window" id="window"><picture>
+    <source media="(prefers-color-scheme: dark)" srcset="screenshot-dark.png">
+    <img src="screenshot-light.png" width="2560" height="1600" alt="Pilcrow in Split view: a formatted garden plan on the left, and the same document as Markdown on the right">
+  </picture></div>
+</main>
+<footer>
+  <a href="https://github.com/cpoteet/Pilcrow">GitHub</a>
+  <a href="https://github.com/cpoteet/Pilcrow/blob/main/LICENSE.md">License</a>
+</footer>
+<script src="entrance.js"></script>
+</body>
+</html>
