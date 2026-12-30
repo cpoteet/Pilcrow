@@ -38,6 +38,12 @@ test("a footnote's number isn't read back as part of its note", () => {
   assert.equal(rule("footnote_def").contentElement, ":scope>div");
 });
 
+test("the arrow after an exported footnote isn't read back as part of its note", () => {
+  const arrow = nodes.footnote_def.spec.parseDOM.find((r) => r.tag === ".fnb");
+  assert.equal(arrow.ignore, true);
+  assert.ok(arrow.priority > 50, "comes before the rule for links");
+});
+
 test("a table row keeps the cells past the header's", () => {
   const row = nodes.table_row.create({ extra: ["3", " four "] }, nodes.table_cell.createAndFill());
   assert.deepEqual(rule("table_row").getAttrs(element({ attrs: domAttrs(row) })).extra, ["3", " four "]);

@@ -2041,7 +2041,7 @@ function openFootnote(el) {
     cameFrom = el;
     target = named(".fn", "fn", el.dataset.fr);
     if (!target) return;
-    const text = target.querySelector(":scope>div");
+    const text = target.querySelector(".fnt");
     pos = view.posAtDOM(text, text.childNodes.length);
   } else {
     const label = el.closest(".fn").dataset.fn;
@@ -2060,7 +2060,7 @@ function showNote(e) {
   if (!mark || mark.onpointerenter) return;
   const text = () => {
     const note = [...canvas.view.dom.querySelectorAll(".fn")].find((x) => noteKey(x.dataset.fn) === noteKey(mark.dataset.fr));
-    const words = note?.querySelector(":scope>div").innerText.trim();
+    const words = note?.querySelector(".fnt").innerText.trim();
     return words && h("span", { className: "note", textContent: words.length > 300 ? words.slice(0, 300).trimEnd() + "\u2026" : words });
   };
   const place = (r, tip) => [(r.left + r.right - tip.offsetWidth) / 2, r.bottom + 8 + tip.offsetHeight > innerHeight ? r.top - tip.offsetHeight - 8 : r.bottom + 8];

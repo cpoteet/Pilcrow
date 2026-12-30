@@ -341,10 +341,20 @@ const footnoteMarkView = (node) => {
 const footnoteView = (node) => {
   const { dom, contentDOM } = DOMSerializer.renderSpec(document, node.type.spec.toDOM(node));
   dom.id = noteId(node.attrs.label);
+  contentDOM.className = "fnt";
   const back = toText(document, node.attrs.label);
   back.contentEditable = "false";
-  dom.append(back);
-  return { dom, contentDOM };
+  const body = document.createElement("div");
+  body.append(contentDOM, back);
+  dom.append(body);
+  // The line break that holds an empty line open would push the arrow below it.
+  const update = (next) => {
+    if (!next.sameMarkup(node)) return false;
+    back.hidden = next.lastChild.isTextblock && !next.lastChild.content.size;
+    return true;
+  };
+  update(node);
+  return { dom, contentDOM, update };
 };
 
 const highlight = createHighlightPlugin({

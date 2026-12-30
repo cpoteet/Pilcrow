@@ -17,10 +17,12 @@ export const markId = (label) => "fnref-" + noteKey(label);
 export const toNote = (page, label) => link(page, noteId(label), label);
 
 // The arrow after a note. The selector keeps it from being drawn as an emoji.
+// The space is the note's own, as WebKit draws the cursor at the start of what follows the text.
 export function toText(page, label) {
-  const a = link(page, markId(label), "↩︎", "Back to the text");
-  a.className = "fnb";
-  return a;
+  const back = page.createElement("span");
+  back.className = "fnb";
+  back.append("\u00a0", link(page, markId(label), "↩︎", "Back to the text"));
+  return back;
 }
 
 // Link the numbers and notes in a page made for export. A note used twice goes
@@ -39,6 +41,8 @@ export function linkFootnotes(page, main) {
     note.id = noteId(label);
     used[0].id = markId(label);
     for (const mark of used) mark.replaceChildren(toNote(page, mark.textContent));
-    note.append(toText(page, label));
+    const text = note.querySelector(":scope>div");
+    const last = text.lastElementChild;
+    (last?.matches("p") ? last : text).append(toText(page, label));
   }
 }

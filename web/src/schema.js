@@ -189,7 +189,10 @@ export const schema = new Schema({
       group: "block",
       defining: true,
       isolating: true,
-      parseDOM: [{ tag: "div[data-fn]", contentElement: ":scope>div", getAttrs: (dom) => ({ label: dom.getAttribute("data-fn") }) }],
+      parseDOM: [
+        { tag: "div[data-fn]", contentElement: ":scope>div", getAttrs: (dom) => ({ label: dom.getAttribute("data-fn") }) },
+        { tag: ".fnb", ignore: true, priority: 60 },
+      ],
       toDOM: (node) => [
         "div",
         { class: "fn", "data-fn": node.attrs.label },
