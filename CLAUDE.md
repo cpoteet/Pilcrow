@@ -240,6 +240,9 @@ A release, in order:
 - The VMPal macOS VM that `./vm-test.sh` uses is a scratch machine. Do
   whatever testing needs in it, files and settings included, without asking,
   and don't take snapshots of it first.
+- When using the VM's screen, always pass `mask` with a few words on what you're
+  doing (`--mask` with `vmpal ui`). It shows VMPal's agent mascot, which the owner
+  likes to watch.
 - Keep screenshots and scratch files out of the repository, apart from the
   README's in `.github/images/`.
 
